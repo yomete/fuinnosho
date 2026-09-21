@@ -5,6 +5,7 @@ function jsonResult(data) {
         content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
     };
 }
+const DUPLICATE_WINDOW_MS = 60000;
 export function createFilmToolHandlers(supabase, userId) {
     async function getFilmInventory(args) {
         const { include_availability = false } = args;
@@ -68,6 +69,24 @@ export function createFilmToolHandlers(supabase, userId) {
             films: films || [],
         });
     }
+    // Claude Desktop can run one tool call in two server processes. An identical
+    // usage row inside this window means the write already happened.
+    async function rejectRepeatedUsage(film_id, quantity, usage_type, usage_note) {
+        const since = new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString();
+        const { data } = await supabase
+            .from("film_usage")
+            .select("id")
+            .eq("film_id", film_id)
+            .eq("quantity", quantity)
+            .eq("usage_type", usage_type)
+            .eq("usage_note", usage_note)
+            .gte("created_at", since)
+            .limit(1);
+        if (data && data.length > 0) {
+            throw new Error("Duplicate call: an identical usage record was written in the last " +
+                `${DUPLICATE_WINDOW_MS / 1000}s. No change was made.`);
+        }
+    }
     async function updateFilmQuantity(args) {
         const { film_id, quantity, usage_note } = args;
         if (!film_id || !quantity || !usage_note) {
@@ -84,6 +103,7 @@ export function createFilmToolHandlers(supabase, userId) {
         if (filmError || !film) {
             throw new Error("Film not found");
         }
+        await rejectRepeatedUsage(film_id, quantity, "shoot", usage_note);
         const result = await reduceFilmCountForUser(supabase, userId || undefined, film_id, quantity, usage_note);
         if ("error" in result && result.error) {
             throw new Error(result.error);
@@ -116,6 +136,7 @@ export function createFilmToolHandlers(supabase, userId) {
         if (!film.is_bulk_film) {
             throw new Error("This is not a bulk film");
         }
+        await rejectRepeatedUsage(film_id, cassettes_created, "spool", spool_note);
         const result = await spoolBulkFilmForUser(supabase, userId || undefined, film_id, exposures_to_spool, cassettes_created, spool_note);
         if ("error" in result && result.error) {
             if (result.error === "Not enough bulk film remaining") {
@@ -263,6 +284,13 @@ export function createFilmToolHandlers(supabase, userId) {
         if (existingFilmError || !existingFilm) {
             throw new Error("Film not found");
         }
+        // For a bulk film the availability view reads spooled_cassettes, and the
+        // spool and usage tools keep count equal to it. Keep one number here too.
+        const isBulkFilm = cleanedData.is_bulk_film ??
+            existingFilm.is_bulk_film;
+        const cassettes = isBulkFilm
+            ? (cleanedData.spooled_cassettes ?? cleanedData.count)
+            : undefined;
         const film = await updateFilmForUser(supabase, userId || undefined, film_id, {
             name: cleanedData.name ?? existingFilm.name,
             brand: cleanedData.brand ?? existingFilm.brand,
@@ -274,7 +302,8 @@ export function createFilmToolHandlers(supabase, userId) {
             price: cleanedData.price ??
                 existingFilm.price ??
                 undefined,
-            count: cleanedData.count ??
+            count: cassettes ??
+                cleanedData.count ??
                 existingFilm.count ??
                 undefined,
             notes: cleanedData.notes ?? existingFilm.notes ?? "",
@@ -300,7 +329,8 @@ export function createFilmToolHandlers(supabase, userId) {
             bulk_remaining_exposures: cleanedData.bulk_remaining_exposures ??
                 existingFilm.bulk_remaining_exposures ??
                 undefined,
-            spooled_cassettes: cleanedData.spooled_cassettes ??
+            spooled_cassettes: cassettes ??
+                cleanedData.spooled_cassettes ??
                 existingFilm.spooled_cassettes ??
                 undefined,
         });

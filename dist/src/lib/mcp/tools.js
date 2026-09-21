@@ -106,7 +106,7 @@ export const TOOL_DEFINITIONS = [
     },
     {
         name: "update_film_quantity",
-        description: "Update film quantity when using rolls (reduces count and logs usage)",
+        description: "Record rolls that were shot. Reduces count (and spooled_cassettes for bulk film) and always writes a 'shoot' row to usage history. Do not use it for corrections; use edit_film for those.",
         inputSchema: {
             type: "object",
             properties: {
@@ -121,7 +121,7 @@ export const TOOL_DEFINITIONS = [
     },
     {
         name: "spool_bulk_film",
-        description: "Spool bulk film into cassettes (for bulk films only)",
+        description: "Spool bulk film into cassettes (for bulk films only). Subtracts exposures_to_spool from the bulk stock, adds cassettes_created to spooled_cassettes and count, and writes a 'spool' usage row. An identical call inside 60 seconds is rejected as a duplicate.",
         inputSchema: {
             type: "object",
             properties: {
@@ -244,7 +244,7 @@ export const TOOL_DEFINITIONS = [
     },
     {
         name: "edit_film",
-        description: "Edit an existing film's details",
+        description: "Edit an existing film's details. Writes no usage history, so use it for quantity corrections. For a bulk film, count and spooled_cassettes are one number: set either and both change.",
         inputSchema: {
             type: "object",
             properties: {

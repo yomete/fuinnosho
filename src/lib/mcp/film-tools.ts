@@ -21,6 +21,8 @@ function jsonResult(data: unknown): MCPToolResult {
   };
 }
 
+const DUPLICATE_WINDOW_MS = 60_000;
+
 export function createFilmToolHandlers(
   supabase: SupabaseClient,
   userId: string
@@ -109,6 +111,33 @@ export function createFilmToolHandlers(
     });
   }
 
+  // Claude Desktop can run one tool call in two server processes. An identical
+  // usage row inside this window means the write already happened.
+  async function rejectRepeatedUsage(
+    film_id: string,
+    quantity: number,
+    usage_type: FilmUsage["usage_type"],
+    usage_note: string
+  ) {
+    const since = new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString();
+    const { data } = await supabase
+      .from("film_usage")
+      .select("id")
+      .eq("film_id", film_id)
+      .eq("quantity", quantity)
+      .eq("usage_type", usage_type)
+      .eq("usage_note", usage_note)
+      .gte("created_at", since)
+      .limit(1);
+
+    if (data && data.length > 0) {
+      throw new Error(
+        "Duplicate call: an identical usage record was written in the last " +
+          `${DUPLICATE_WINDOW_MS / 1000}s. No change was made.`
+      );
+    }
+  }
+
   async function updateFilmQuantity(
     args: ToolArgumentsByName["update_film_quantity"]
   ): Promise<MCPToolResult> {
@@ -130,6 +159,8 @@ export function createFilmToolHandlers(
     if (filmError || !film) {
       throw new Error("Film not found");
     }
+
+    await rejectRepeatedUsage(film_id, quantity, "shoot", usage_note);
 
     const result = await reduceFilmCountForUser(
       supabase,
@@ -183,6 +214,8 @@ export function createFilmToolHandlers(
     if (!film.is_bulk_film) {
       throw new Error("This is not a bulk film");
     }
+
+    await rejectRepeatedUsage(film_id, cassettes_created, "spool", spool_note);
 
     const result = await spoolBulkFilmForUser(
       supabase,
@@ -421,6 +454,17 @@ export function createFilmToolHandlers(
       throw new Error("Film not found");
     }
 
+    // For a bulk film the availability view reads spooled_cassettes, and the
+    // spool and usage tools keep count equal to it. Keep one number here too.
+    const isBulkFilm =
+      (cleanedData.is_bulk_film as boolean | undefined) ??
+      existingFilm.is_bulk_film;
+    const cassettes = isBulkFilm
+      ? ((cleanedData.spooled_cassettes ?? cleanedData.count) as
+          | number
+          | undefined)
+      : undefined;
+
     const film = await updateFilmForUser(supabase, userId || undefined, film_id, {
       name: (cleanedData.name as string | undefined) ?? existingFilm.name,
       brand: (cleanedData.brand as string | undefined) ?? existingFilm.brand,
@@ -435,6 +479,7 @@ export function createFilmToolHandlers(
         existingFilm.price ??
         undefined,
       count:
+        cassettes ??
         (cleanedData.count as number | undefined) ??
         existingFilm.count ??
         undefined,
@@ -470,6 +515,7 @@ export function createFilmToolHandlers(
         existingFilm.bulk_remaining_exposures ??
         undefined,
       spooled_cassettes:
+        cassettes ??
         (cleanedData.spooled_cassettes as number | undefined) ??
         existingFilm.spooled_cassettes ??
         undefined,

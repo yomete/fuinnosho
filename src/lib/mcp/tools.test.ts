@@ -152,6 +152,61 @@ describe("reservation messages name the film, gear, and trip", () => {
 
 });
 
+describe("bulk film quantity writes", () => {
+  const bulkFilm = {
+    id: "f1", name: "V3 500T", brand: "35mmdealer", iso: 500, format: "35mm",
+    type: "Color Negative", expiration_date: "2028-01-01", is_bulk_film: true,
+    count: 0, spooled_cassettes: 0, bulk_remaining_exposures: 540,
+  };
+
+  it("spool_bulk_film refuses an identical call that was just recorded", async () => {
+    const { client, calls } = fakeSupabase({
+      films: [{ data: bulkFilm }],
+      film_usage: [{ data: [{ id: "u1" }] }],
+    });
+    const handlers = createToolHandlers(client, USER);
+
+    const result = await runTool(handlers, "spool_bulk_film", {
+      film_id: "f1", exposures_to_spool: 216, cassettes_created: 6, spool_note: "six",
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("Duplicate call");
+    expect(calls.some((c) => c.method === "update" || c.method === "insert")).toBe(false);
+  });
+
+  it("spool_bulk_film subtracts the exposures one time", async () => {
+    const { client, calls } = fakeSupabase({
+      films: [{ data: bulkFilm }, { data: bulkFilm }, {}],
+      film_usage: [{ data: [] }, {}],
+    });
+    const handlers = createToolHandlers(client, USER);
+
+    const result = parse(await handlers.spool_bulk_film({
+      film_id: "f1", exposures_to_spool: 216, cassettes_created: 6, spool_note: "six",
+    }));
+
+    expect(result.remaining_exposures).toBe(324);
+    expect(calls.filter((c) => c.method === "update")).toHaveLength(1);
+    expect(calls.find((c) => c.method === "update")?.args[0]).toEqual({
+      bulk_remaining_exposures: 324, spooled_cassettes: 6, count: 6,
+    });
+  });
+
+  it("edit_film with count on a bulk film also sets spooled_cassettes", async () => {
+    const { client, calls } = fakeSupabase({
+      films: [{ data: bulkFilm }, {}, { data: bulkFilm }],
+    });
+    const handlers = createToolHandlers(client, USER);
+
+    await handlers.edit_film({ film_id: "f1", count: 6 });
+
+    const written = calls.find((c) => c.method === "update")?.args[0] as Record<string, unknown>;
+    expect(written.count).toBe(6);
+    expect(written.spooled_cassettes).toBe(6);
+  });
+});
+
 describe("runTool", () => {
   it("turns a thrown error into an MCP error result", async () => {
     const handlers = { list_gear: async () => { throw new Error("nope"); } } as unknown as ToolHandlersByName;
