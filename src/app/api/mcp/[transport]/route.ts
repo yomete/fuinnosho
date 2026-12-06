@@ -7,6 +7,7 @@ import {
   jsonSchemaObjectToZodRawShape,
   type MCPToolResult,
 } from "@/lib/mcp/tools";
+import { verifyMcpCredential } from "@/lib/mcp/oauth";
 
 const handler = createMcpHandler(
   (server) => {
@@ -33,15 +34,13 @@ const handler = createMcpHandler(
   }
 );
 
+// Accepts MCP_API_TOKEN itself (for agents that can set a header) or an
+// access token issued by the OAuth flow under /api/oauth (for the Claude apps,
+// which sign in through OAuth and cannot send a fixed header).
 async function verifyToken(_req: Request, token?: string) {
-  const expected = process.env.MCP_API_TOKEN;
-  if (!expected) {
-    throw new Error("MCP_API_TOKEN is not configured on the server");
-  }
-  if (!token || token !== expected) {
-    throw new Error("Invalid token");
-  }
-  return { token, clientId: "mcp-client", scopes: [] };
+  const auth = verifyMcpCredential(token);
+  if (!auth) return undefined;
+  return { token: token!, ...auth };
 }
 
 const authedHandler = withMcpAuth(handler, verifyToken, { required: true });
