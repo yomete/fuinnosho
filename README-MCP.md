@@ -97,6 +97,44 @@ Add to your Claude Desktop MCP settings (`~/Library/Application Support/Claude/c
 }
 ```
 
+## Remote MCP endpoint (Claude apps, phone, other agents)
+
+The deployed app also serves the same tools over Streamable HTTP at:
+
+```
+https://fuinnosho.vercel.app/api/mcp/mcp
+```
+
+### Server environment variables (Vercel)
+
+| Variable | Purpose |
+| --- | --- |
+| `MCP_API_TOKEN` | Required. A long random secret. Agents send it as `Authorization: Bearer <token>`, and you type it once on the OAuth sign-in page. Generate one with `openssl rand -hex 32`. |
+| `MCP_USER_ID` | The Supabase user id whose inventory the tools act on. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Lets the tools read and write that user's rows. |
+| `MCP_OAUTH_SECRET` | Optional. Signs OAuth tokens. Defaults to a key derived from `MCP_API_TOKEN`. |
+
+Change `MCP_API_TOKEN` (or `MCP_OAUTH_SECRET`) and redeploy to revoke every connected agent.
+
+### Claude (web, desktop, iOS, Android)
+
+Claude connectors sign in with OAuth, so the endpoint ships a small one-user OAuth server (`/api/oauth/*` and `/.well-known/*`).
+
+1. In Claude, open Settings, then Connectors, then Add custom connector.
+2. Name: `Fuinnosho`. URL: `https://fuinnosho.vercel.app/api/mcp/mcp`. Leave the advanced OAuth fields empty.
+3. Tap Connect. A Fuinnosho page opens. Paste `MCP_API_TOKEN` and tap Allow access.
+
+A connector added on claude.ai also appears in the mobile apps.
+
+### Agents that can set a header
+
+Use the URL above with the header `Authorization: Bearer <MCP_API_TOKEN>`. For example, in Claude Code:
+
+```bash
+claude mcp add --transport http fuinnosho https://fuinnosho.vercel.app/api/mcp/mcp \
+  --header "Authorization: Bearer $MCP_API_TOKEN"
+```
+
 ## Usage Examples
 
 Once connected, you can ask Claude things like:
