@@ -1,0 +1,86 @@
+/// Read-only copy of Fuinnosho's `get_film_inventory` MCP tool, over stdio.
+///
+/// It only ever sends GET requests to Supabase. stdout carries the JSON-RPC stream, so
+/// everything meant for a person goes to stderr.
+namespace film_lookup
+
+const TOOL_NAME: str = "get_film_inventory"
+const DEFAULT_TIMEOUT_MS: u64 = 10_000
+
+const INPUT_SCHEMA: str = r#"{"type":"object","properties":{"include_availability":{"type":"boolean","description":"Include availability data for trip planning","default":false}}}"#
+
+@derive(std.Json)
+struct InventoryArgs {
+    include_availability: Option<bool> = .None
+}
+
+/// Reads the same variables as the TypeScript server.
+fn settings_from_env() -> Settings needs { std.sys.Env } fails { LookupError } {
+    let url = env_value("NEXT_PUBLIC_SUPABASE_URL")
+    let service_key = env_value("SUPABASE_SERVICE_ROLE_KEY")
+    let key = if service_key.is_empty() { env_value("NEXT_PUBLIC_SUPABASE_ANON_KEY") } else { service_key }
+    if url.is_empty() || key.is_empty() {
+        fail LookupError {
+            message: "Missing Supabase environment variables. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY)",
+        }
+    }
+    let timeout_ms = std.num.parse_u64(env_value("MCP_QUERY_TIMEOUT_MS")) ?? 0
+    Settings {
+        url: trim_slashes(url),
+        key,
+        user_id: env_value("MCP_USER_ID"),
+        timeout_ms: if timeout_ms == 0 { DEFAULT_TIMEOUT_MS } else { timeout_ms },
+    }
+}
+
+fn env_value(name: str) -> str needs { std.sys.Env } {
+    (std.sys.Env.var(name) ?? "").trim()
+}
+
+fn call_tool(call: mcp.Tool.Call, mut settings: Settings) -> mcp.Tool.Result needs { http.Client } {
+    if call.name != TOOL_NAME {
+        return mcp.Tool.Result.error("Error: Unknown tool: ${call.name}")
+    }
+    try {
+        let args = call.decode<InventoryArgs>()?
+        mcp.Tool.Result.text(get_film_inventory(mut settings, args.include_availability ?? false)?)
+    } catch {
+        std.json.Bad { .. } => mcp.Tool.Result.error("Error: Tool \"$TOOL_NAME\" failed: include_availability must be true or false")
+        LookupError { message } => mcp.Tool.Result.error("Error: Tool \"$TOOL_NAME\" failed: $message")
+    }
+}
+
+fn serve(mut settings: Settings) needs { std.sys.Stdio, http.Client } fails { mcp.Error, mcp.stdio.Error } {
+    let schema = mcp.Schema.parse(INPUT_SCHEMA)?
+    let tool = mcp.Tool.new(TOOL_NAME.clone(), "Get complete film inventory with current stock levels", move schema)
+    let catalog = mcp.Catalog.new(tools: [move tool])?
+    let session = mcp.Session.new(mcp.Session.Config.new("fuinnosho-film-lookup-blood", "0.1.0"), move catalog)?
+    let runner = mcp.stdio.Runner.new()
+    while runner.next(mut session)? is .Some(event) {
+        match move event {
+            .CallTool(call) => {
+                let result = call_tool(call, mut settings)
+                let _ = session.reply_tool(call.id, move result)
+            }
+            _ => ()
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        std.sys.Process.ignore_sigpipe()
+        try {
+            let settings = settings_from_env()?
+            // Plain HTTP is only for a stand-in server on this machine.
+            let local = is_loopback_http(settings.url)
+            let config = http.ClientFetchConfig { allow_http: local, allow_private_ips: local }
+            provide { http.DnsLookup, http.ClientFetch(config) } { serve(mut settings)? }
+            0
+        } catch {
+            LookupError { message } => { std.sys.Stdio.eprintln("film_lookup: $message"); 1 }
+            mcp.Error { message, .. } => { std.sys.Stdio.eprintln("film_lookup: $message"); 1 }
+            mcp.stdio.Error { message, .. } => { std.sys.Stdio.eprintln("film_lookup: $message"); 1 }
+        }
+    }
+}

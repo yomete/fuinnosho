@@ -1,0 +1,190 @@
+/// The film inventory query and its answer, matching `getFilmInventory` in
+/// `src/lib/mcp/film-tools.ts`.
+namespace film_lookup
+
+struct Settings {
+    url: str
+    key: str
+    /// Empty until it is set or looked up. Every film query is scoped to it.
+    user_id: str
+    timeout_ms: u64
+}
+
+@derive(Show)
+struct LookupError { message: str }
+
+/// Returns the tool's answer: totals, then every film with every column, as indented JSON.
+fn get_film_inventory(mut settings: Settings, include_availability: bool) -> str needs { http.Client } fails { LookupError } {
+    if settings.user_id.is_empty() { settings.user_id = first_trip_user(settings)? }
+    let table = if include_availability { "films_with_availability" } else { "films" }
+    let user = encode_query(settings.user_id)
+    let body = supabase_get(
+        settings,
+        "$table?select=*&user_id=eq.$user&order=brand.asc,name.asc",
+        "Failed to fetch films",
+    )?
+    render_inventory(body)?
+}
+
+/// The TypeScript server takes the user from the first trip when `MCP_USER_ID` isn't set.
+fn first_trip_user(settings: Settings) -> str needs { http.Client } fails { LookupError } {
+    let what = "Could not fetch default user_id"
+    let body = supabase_get(settings, "trips?select=user_id&limit=1", what)?
+    let doc = parse_json(body)?
+    let .Some(trip) = doc.root().at(0) else { fail LookupError { message: "$what: no trips found" } }
+    let .Some(id) = trip.get("user_id") else { fail LookupError { message: "$what: no trips found" } }
+    id.as_str() ?? fail LookupError { message: "$what: no trips found" }
+}
+
+fn supabase_get(settings: Settings, path: str, what: str) -> str needs { http.Client } fails { LookupError } {
+    try {
+        let req = http.ClientRequest.get("${settings.url}/rest/v1/$path")
+            .with_timeout(http.ClientTimeout { total_ms: settings.timeout_ms })
+        let req = try { with_supabase_headers(move req, settings.key)? } catch {
+            _ => fail LookupError { message: "$what: the Supabase key has characters a header can't carry" }
+        }
+        let response = http.Client.execute(req)?
+        if !response.is_ok() {
+            fail LookupError { message: "$what: ${supabase_message(response)}" }
+        }
+        response.text()?
+    } catch {
+        LookupError { message } => fail LookupError { message }
+        e => fail LookupError { message: "$what: $e" }
+    }
+}
+
+fn with_supabase_headers(move req: http.ClientRequest, key: str) -> http.ClientRequest fails { http.InvalidHeader } {
+    (move req).with_header("apikey", key)?
+        .with_bearer(key)?
+        .with_header("Accept", "application/json")?
+}
+
+/// PostgREST explains a refusal in the `message` field of its reply.
+fn supabase_message(response: http.ClientResponse) -> str {
+    let fallback = "HTTP ${response.status}"
+    let text = response.text() ?? ""
+    let doc = parse_json(text) ?? std.json.Doc.new()
+    if doc.is_empty() { return fallback }
+    let .Some(message) = doc.root().get("message") else { return fallback }
+    message.as_str() ?? fallback
+}
+
+fn parse_json(text: str) -> std.json.Doc fails { LookupError } {
+    std.json.Doc.parse(text) ?? fail LookupError { message: "Supabase sent a reply that isn't valid JSON" }
+}
+
+fn render_inventory(body: str) -> str fails { LookupError } {
+    let doc = parse_json(body)?
+    let films = doc.root()
+    if !films.is_array() { fail LookupError { message: "Supabase sent something other than a list of films" } }
+
+    let rolls: f64 = 0.0
+    let value: f64 = 0.0
+    let elems = films.elems()
+    while elems.next(films) is .Some(film) {
+        let count = number_or_zero(film, "count")
+        rolls += count
+        value += number_or_zero(film, "price") * count
+    }
+
+    let out = std.bytes.Bytes.with_capacity(body.len() * 2)
+    out.push_str("{\n  \"summary\": {\n    \"total_films\": ")
+    out.push_u64(films.len())
+    out.push_str(",\n    \"total_rolls\": ")
+    push_number(mut out, rolls)
+    out.push_str(",\n    \"total_value\": ")
+    push_number(mut out, value)
+    out.push_str("\n  },\n  \"films\": ")
+    push_pretty(mut out, films, 1)
+    out.push_str("\n}")
+    out.to_str() ?? fail LookupError { message: "Supabase sent text that isn't valid UTF-8" }
+}
+
+/// Null and missing count as zero, like `film.count || 0`.
+fn number_or_zero(film: std.json.DocNode, key: str) -> f64 {
+    let .Some(node) = film.get(key) else { return 0.0 }
+    node.as_f64() ?? 0.0
+}
+
+/// Writes what `JSON.stringify(value, null, 2)` writes, keeping Supabase's column order.
+fn push_pretty(mut out: std.bytes.Bytes, node: std.json.DocNode, depth: u64) {
+    if node.is_object() {
+        if node.len() == 0 { out.push_str("{}"); return }
+        let first = true
+        out.push_str("{")
+        let fields = node.fields()
+        while fields.next(node) is .Some(field) {
+            if !first { out.push_str(",") }
+            first = false
+            push_line(mut out, depth + 1)
+            push_string(mut out, field.key_str())
+            out.push_str(": ")
+            push_pretty(mut out, field.value, depth + 1)
+        }
+        push_line(mut out, depth)
+        out.push_str("}")
+    } else if node.is_array() {
+        if node.len() == 0 { out.push_str("[]"); return }
+        let first = true
+        out.push_str("[")
+        let elems = node.elems()
+        while elems.next(node) is .Some(elem) {
+            if !first { out.push_str(",") }
+            first = false
+            push_line(mut out, depth + 1)
+            push_pretty(mut out, elem, depth + 1)
+        }
+        push_line(mut out, depth)
+        out.push_str("]")
+    } else if node.as_str() is .Some(text) {
+        push_string(mut out, text)
+    } else if node.is_number() {
+        push_number(mut out, node.as_f64() ?? 0.0)
+    } else {
+        out.push_bytes(node.raw_bytes())
+    }
+}
+
+fn push_line(mut out: std.bytes.Bytes, depth: u64) {
+    out.push_str("\n")
+    for _ in 0..depth { out.push_str("  ") }
+}
+
+fn push_string(mut out: std.bytes.Bytes, text: str) {
+    std.json.push_str_with(mut out, text, std.json.PutStrOptions {})
+}
+
+/// JavaScript writes 7.0 as `7`; Blood's encoder keeps the `.0`. Prices arrive as `7.50` and
+/// leave as `7.5` in both.
+fn push_number(mut out: std.bytes.Bytes, n: f64) {
+    let text = std.json.encode(n)
+    let end = if text.ends_with(".0") { text.len() - 2 } else { text.len() }
+    out.push_str(text[0..end])
+}
+
+fn encode_query(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let hex = "0123456789ABCDEF"
+    for b in std.bytes.of_str(text) {
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.'
+        if plain { out.push_byte(b) } else {
+            out.push_str("%")
+            out.push_byte(hex.byte((b >> 4).to_u64()))
+            out.push_byte(hex.byte((b & 15).to_u64()))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+fn trim_slashes(url: str) -> str {
+    let end = url.len()
+    while end > 0 && url.byte(end - 1) == '/' { end -= 1 }
+    url[0..end].clone()
+}
+
+/// True for `http://127.0.0.1` and `http://localhost`, with or without a port.
+fn is_loopback_http(url: str) -> bool {
+    let parsed = http.parse_url(url) ?? return false
+    parsed.scheme is .Http && (parsed.host == "127.0.0.1" || parsed.host == "localhost")
+}

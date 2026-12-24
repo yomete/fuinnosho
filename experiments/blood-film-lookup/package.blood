@@ -1,0 +1,17 @@
+Package {
+    name: "film_lookup"
+    version: "0.1.0"
+    entry: "film_lookup.main"
+    toolchain: "0.0.22"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "mcp", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "247551dcd8bf78ebff5bf3430689078a89d89b43", path: "pkg/mcp" }, caps: [] }
+        Dep { name: "mcp.stdio", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "247551dcd8bf78ebff5bf3430689078a89d89b43", path: "pkg/mcp/stdio" }, caps: [.Stdio] }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}

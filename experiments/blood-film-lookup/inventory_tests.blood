@@ -1,0 +1,64 @@
+namespace film_lookup
+
+fn test_settings(user_id: str) -> Settings {
+    Settings { url: "https://example.supabase.co", key: "k", user_id: user_id.clone(), timeout_ms: 1000 }
+}
+
+const FILMS_PATH: str = "/rest/v1/films?select=*&user_id=eq.u1&order=brand.asc,name.asc"
+
+test "totals skip null counts and prices, and numbers print as JavaScript prints them" {
+    let got = render_inventory(r#"[{"name":"A","count":3,"price":7.50},{"name":"B","count":null,"price":9},{"name":"C","count":2,"price":null}]"#)?
+    assert got.contains("\"total_films\": 3,\n    \"total_rolls\": 5,\n    \"total_value\": 22.5\n")
+    assert got.contains("\"price\": 7.5\n")
+}
+
+test "an empty inventory" {
+    assert render_inventory("[]")? == "{\n  \"summary\": {\n    \"total_films\": 0,\n    \"total_rolls\": 0,\n    \"total_value\": 0\n  },\n  \"films\": []\n}"
+}
+
+test "text keeps its escapes, accents and emoji" {
+    let got = render_inventory(r#"[{"notes":"a \"b\"\n\u0001 é 📷 \/"}]"#)?
+    assert got.contains(r#""notes": "a \"b\"\n\u0001 é 📷 /""#)
+}
+
+test "films are read for the configured user" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on(.Get, .Target { target: FILMS_PATH.clone() }, 200, r#"[{"name":"HP5","count":1,"price":6}]"#)
+        let settings = test_settings("u1")
+        assert get_film_inventory(mut settings, false)?.contains("HP5")
+    }
+}
+
+test "without a configured user, the first trip's user is looked up" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on(.Get, .Target { target: "/rest/v1/trips?select=user_id&limit=1" }, 200, r#"[{"user_id":"u1"}]"#)
+        http.ClientStubCtrl.on(.Get, .Target { target: FILMS_PATH.clone() }, 200, "[]")
+        let settings = test_settings("")
+        let _ = get_film_inventory(mut settings, false)?
+        assert settings.user_id == "u1"
+    }
+}
+
+test "with no trips, films are never read unscoped" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on(.Get, .Target { target: "/rest/v1/trips?select=user_id&limit=1" }, 200, "[]")
+        let settings = test_settings("")
+        let message = try { get_film_inventory(mut settings, false)? } catch { LookupError { message } => message }
+        assert message == "Could not fetch default user_id: no trips found"
+    }
+}
+
+test "a refusal from Supabase is passed on" {
+    provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on(.Get, .Target { target: FILMS_PATH.clone() }, 401, r#"{"message":"Invalid API key"}"#)
+        let settings = test_settings("u1")
+        let message = try { get_film_inventory(mut settings, false)? } catch { LookupError { message } => message }
+        assert message == "Failed to fetch films: Invalid API key"
+    }
+}
+
+test "plain HTTP is allowed only to this machine" {
+    assert is_loopback_http("http://127.0.0.1:54321") && is_loopback_http("http://localhost:54321")
+    assert !is_loopback_http("http://example.com") && !is_loopback_http("https://localhost")
+    assert !is_loopback_http("http://localhost.example.com") && !is_loopback_http("http://localhost@example.com")
+}
