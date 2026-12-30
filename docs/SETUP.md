@@ -1,152 +1,90 @@
-# Setup Guide
+# Run Fuinnosho locally
 
-This guide covers setting up Fuinnosho for local development.
+Use a separate Supabase project with test data. For normal sign-in, you need only the project URL and its public key. You do not need the service role key or sample data.
 
-## Prerequisites
+## Install the web app
 
-- **Node.js** 18 or higher
-- **pnpm** (recommended) or npm
-- **Supabase account** - [Sign up here](https://supabase.com)
+Use Node.js 22.13+ on an LTS release and pnpm 10.11.0. [package.json](../package.json) pins the pnpm version. If you use Corepack, run `corepack enable` before the first pnpm command.
 
-## 1. Clone the Repository
-
-```bash
-git clone https://github.com/yourusername/fuinnosho.git
+```sh
+git clone https://github.com/yomete/fuinnosho.git
 cd fuinnosho
-```
-
-## 2. Install Dependencies
-
-```bash
-pnpm install
-```
-
-## 3. Set Up Supabase
-
-### Create a Supabase Project
-
-1. Go to [supabase.com](https://supabase.com) and create a new project
-2. Wait for the project to be provisioned
-
-### Get Your API Keys
-
-1. Go to Project Settings > API
-2. Copy the following values:
-   - **Project URL** (e.g., `https://xxxxx.supabase.co`)
-   - **anon public** key
-   - **service_role** key (keep this secret!)
-
-### Run Database Migrations
-
-The database schema is defined in `supabase/migrations/`. You can either:
-
-**Option A: Use Supabase CLI**
-```bash
-# Install Supabase CLI
-brew install supabase/tap/supabase
-
-# Link to your project
-supabase link --project-ref your-project-ref
-
-# Run migrations
-supabase db push
-```
-
-**Option B: Run SQL Manually**
-
-Copy the contents of each migration file (in order) into the Supabase SQL Editor and run them.
-
-## 4. Configure Environment Variables
-
-```bash
+node --version
+pnpm --version
+pnpm install --frozen-lockfile
 cp .env.example .env.local
 ```
 
-Edit `.env.local` with your Supabase credentials:
+If you only need the unit tests, run `pnpm test --run` after installation. You can skip Supabase setup for those tests.
 
-```bash
-# Required
-NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+## Prepare a development project
 
-# API Authentication (generate a random string)
-FILM_API_SECRET=$(openssl rand -hex 32)
+1. Create a project in the [Supabase dashboard](https://supabase.com/dashboard). If you already have a development project, confirm its schema version with the owner.
+2. Follow the [database setup and checks](DATABASE.md) before opening the app. The first SQL file alone does not support loaded film.
+3. Enable email and password sign-in in Supabase Auth. Under **Authentication > Users**, create a test user with a confirmed email and a password of at least eight characters.
+4. Open the project's **Connect** dialog or API settings. Copy the project URL and public key into `.env.local` at the repository root.
 
-# Optional: OpenAI for film recommendations
-OPENAI_API_KEY=your-openai-key
+| Variable | Value |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Use the HTTPS project URL, not a PostgreSQL connection string. |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Use the publishable key or legacy `anon` key from the same project. |
+| `NEXT_PUBLIC_DEMO_MODE` | Leave this setting at `false` for your own account. |
 
-# Optional: MCP Server for Claude Desktop
-MCP_USER_ID=your-user-uuid
+Next.js exposes `NEXT_PUBLIC_` values to the browser. Never put a secret in these variables. Keep credentials out of Git and [the example file](../.env.example). Restart the server after changing `.env.local`.
+
+## Sign in and check the database
+
+Run `pnpm dev` from the repository root. Open `/login` at the address Next.js prints (normally `http://localhost:3000`). Sign in with the confirmed test account.
+
+1. Open `/films`. A new account should show **Film Inventory** with zero rolls ready to shoot.
+2. Add a film with two rolls and a future expiration date. Reload the page to check that the film persists.
+3. Add a camera in `/gear`. Load one roll into that camera in `/now`.
+4. Return to `/films`. Expect one available roll. Finish the roll as unused in `/now` and check that both rolls are available again.
+
+If `/films` or `/now` reports a missing table or view, check the [migration order](DATABASE.md#apply-the-migrations). For permission errors, verify the session, project and grants. Do not disable row level security or substitute an admin key.
+
+### Test registration by email
+
+Skip this section if you created a confirmed user in the dashboard. To test `/register`, enable new signups and configure email delivery to your test address.
+
+In **Authentication > URL Configuration**, set the Site URL to the local app origin. Allow `http://localhost:3000/auth/confirm` as a redirect URL. Adjust the origin in both places if the port differs.
+
+The [registration form](../src/components/auth/register-form.tsx) requests `/auth/confirm`. The [confirmation handler](../src/app/auth/confirm/route.ts) requires `token_hash` and `type`. A link with only `code` redirects to `/error`. If email confirmation is enabled, use this link in the Supabase **Confirm signup** email template:
+
+```html
+<a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email">Confirm email</a>
 ```
 
-## 5. Start Development Server
+Register with a fresh address and open the confirmation link. The migrations do not configure Auth or email templates.
 
-```bash
-pnpm dev
-```
+## Optional demo data
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+**Use a disposable project only.** `pnpm seed` deletes data even when `NEXT_PUBLIC_DEMO_MODE=false`. Some deletes match fixed IDs without checking the owner. The script does not use a transaction or check the delete results.
 
-## 6. Create an Account
+1. Complete the database setup first. Check that the project URL and `SUPABASE_SERVICE_ROLE_KEY` both belong to the disposable project.
+2. Set the service role key in `.env.local` for the seed script and demo server. Use plain `NAME=value` lines without quotes or inline comments. The script gives nonempty shell variables priority over the file.
+3. Run `pnpm seed` from the repository root. Restart `pnpm dev` and open `/demo`, which redirects to `/demo/films`.
 
-1. Navigate to `/register`
-2. Create an account with email and password
-3. Check your email for verification (if email confirmation is enabled in Supabase)
+[The script](../scripts/seed.ts) creates the fixed demo Auth user if missing. It sets no password. It clears records by seed ID and removes the demo user's trips, gear and films. Related usage, reservations and loaded rolls can disappear through cascading deletes.
 
-## Testing
+[The sample data](../src/lib/seed-data.ts) contains eight films, eight gear items, three trips, six film reservations and seven gear reservations. The script inserts no usage history or loaded rolls. It does not populate your personal account. The [demo reset endpoint](../src/app/api/reset-demo/route.ts) replaces demo data but does not create the Auth user.
 
-### Unit Tests
+All demo visitors share one account. [The proxy](../src/proxy.ts) enables `/demo` routes even when global demo mode is off. Setting `NEXT_PUBLIC_DEMO_MODE=true` also bypasses normal sign-in checks for the app. Remove the admin key and restart the server when you finish testing the demo.
 
-```bash
-pnpm test
-```
+## Other optional settings
 
-### E2E Tests
+Keep these settings on the server or in the relevant script's environment. Leave unused settings commented out.
 
-```bash
-# Start the dev server first
-pnpm dev
+| Feature | Configuration |
+| --- | --- |
+| [Inventory API](../src/app/api/inventory/route.ts) | `FILM_API_SECRET` and `SUPABASE_SERVICE_ROLE_KEY`. The API accepts the secret in the `key` query parameter and can read across users. URLs can appear in logs. Without the secret, requests return 401. |
+| [Film recommendation action](../src/app/actions/get-film-recommendation.ts) | `OPENAI_API_KEY`. The action creates the OpenAI client on import and includes film data in its request. Normal inventory use does not call it. |
+| [MCP client](../src/lib/mcp/supabase.ts) | Set `MCP_USER_ID` to the intended Auth user UUID. Use the project URL and service role key for data access. The fallback public key does not sign in that user. `MCP_QUERY_TIMEOUT_MS` defaults to `10000` per request. |
+| [Remote MCP authentication](../src/lib/mcp/oauth.ts) | Set a private `MCP_API_TOKEN`. The server derives its signing key from `MCP_OAUTH_SECRET` if set, otherwise from the token. The [stdio server](../mcp-server.ts) reads its process environment, not `.env.local` automatically. |
+| [iOS and mobile checks](../ios/README.md) | Native app configuration is separate. The optional `MOBILE_*` settings in `.env.example` control the scripts. Pass probe and write switches to [the verification script](../scripts/verify-mobile.sh) through the shell. |
 
-# In another terminal
-pnpm test:e2e
-```
+## Local checks
 
-## Common Issues
+Run `pnpm lint` and `pnpm test --run` for a single pass. `pnpm test` starts Vitest in watch mode in an interactive terminal. Use `pnpm build` to check the production build. The [root layout](../src/app/layout.tsx) uses Google Fonts, so the build can require network access.
 
-### "Missing Supabase environment variables"
-
-Make sure your `.env.local` file exists and contains valid Supabase credentials.
-
-### "Row level security policy violation"
-
-Ensure you're logged in. All tables use Row Level Security - you can only access your own data.
-
-### Database migration errors
-
-Run migrations in order. Some migrations depend on earlier ones.
-
-## Optional: MCP Server Setup
-
-For Claude Desktop integration, see [README-MCP.md](../README-MCP.md).
-
-## Deployment
-
-### Vercel (Recommended)
-
-1. Push to GitHub
-2. Import project in Vercel
-3. Add environment variables
-4. Deploy
-
-### Self-Hosted
-
-```bash
-pnpm build
-pnpm start
-```
-
-## Next Steps
-
-- Read [DATABASE.md](DATABASE.md) to understand the schema
-- Check [../CONTRIBUTING.md](../CONTRIBUTING.md) for contribution guidelines
+Only run browser tests against disposable data. Install browsers with `pnpm exec playwright install`, then run `pnpm test:e2e`. [Playwright](../playwright.config.ts) starts or reuses a server on port 3000. The [film](../e2e/film-lifecycle.spec.ts) and [trip](../e2e/trip-planning.spec.ts) login helpers skip tests on a login redirect instead of signing in. Check the skipped count before relying on the results.

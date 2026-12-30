@@ -1,6 +1,6 @@
 # Fuinnosho iOS Smoke Test
 
-Use this checklist before calling the native MVP done. The app must be signed in with a real Supabase user, and the web app should show the same records after each write.
+Use a disposable [development project](README.md#setup) and test account. The fixture and write checks create and delete data. Check the web app after each simulator write.
 
 ## Build
 
@@ -13,7 +13,7 @@ xcodebuild -project Fuinnosho.xcodeproj -scheme Fuinnosho -destination 'generic/
 From the repo root, the repeatable no-launch verification bundle is:
 
 ```bash
-MOBILE_PROBE_USER_ID=<auth-user-id> \
+MOBILE_PROBE_USER_ID="your-test-user-uuid" \
 MOBILE_WRITE_SMOKE=1 \
 MOBILE_SMOKE_CREATE_USER=1 \
 pnpm verify:mobile
@@ -30,7 +30,7 @@ MOBILE_PROBE_EMAIL=user@example.com pnpm probe:mobile
 Or use the auth user id:
 
 ```bash
-MOBILE_PROBE_USER_ID=<auth-user-id> pnpm probe:mobile
+MOBILE_PROBE_USER_ID="your-test-user-uuid" pnpm probe:mobile
 ```
 
 The probe does not write data. It checks the same Supabase read shapes used by
@@ -38,12 +38,9 @@ the mobile Films, Gear, and Trips tabs with service-role access.
 
 ## Authenticated Read Smoke
 
-From the repo root, run this to verify the same public anon-key email/password
-session model the iOS app uses:
+Set `MOBILE_SMOKE_EMAIL` and `MOBILE_SMOKE_PASSWORD` in your private environment. Run this from the repository root to test sign-in:
 
 ```bash
-MOBILE_SMOKE_EMAIL=user@example.com \
-MOBILE_SMOKE_PASSWORD='password' \
 pnpm smoke:mobile:reads
 ```
 
@@ -92,10 +89,7 @@ From the repo root, run this only when you want to mutate Supabase with a
 temporary smoke film, gear item, and trip:
 
 ```bash
-MOBILE_WRITE_SMOKE=1 \
-MOBILE_SMOKE_EMAIL=user@example.com \
-MOBILE_SMOKE_PASSWORD='password' \
-pnpm smoke:mobile:writes
+MOBILE_WRITE_SMOKE=1 pnpm smoke:mobile:writes
 ```
 
 The write smoke script signs in with the public Supabase client, creates temporary
