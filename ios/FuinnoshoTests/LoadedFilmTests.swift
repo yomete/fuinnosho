@@ -152,30 +152,17 @@ final class LoadedFilmTests: XCTestCase {
   }
 }
 
-final class LoadedFilmUnloadUpdateTests: XCTestCase {
-  func testUnloadUpdateAlwaysWritesBothColumns() throws {
-    let payload = LoadedFilmUnloadUpdate(unloadedAt: nil, outcome: nil)
-    let data = try JSONEncoder().encode(payload)
-    let json = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: data) as? [String: Any]
+final class FinishLoadedRollTests: XCTestCase {
+  func testFinishRollUsesDatabaseParameterNames() throws {
+    let load = UUID()
+    let trip = UUID()
+    let params = FinishLoadedRoll(
+      userId: "owner", loadedId: load, outcome: "shot", note: "Nikon F3", tripId: trip
     )
-
-    // A rollback has to send explicit nulls; an empty object would leave the
-    // roll unloaded with its stock never consumed.
-    XCTAssertTrue(json.keys.contains("unloaded_at"))
-    XCTAssertTrue(json.keys.contains("outcome"))
-    XCTAssertTrue(json["unloaded_at"] is NSNull)
-    XCTAssertTrue(json["outcome"] is NSNull)
-  }
-
-  func testUnloadUpdateWritesValuesWhenPresent() throws {
-    let payload = LoadedFilmUnloadUpdate(unloadedAt: "2026-08-29T10:00:00.000Z", outcome: "shot")
-    let data = try JSONEncoder().encode(payload)
-    let json = try XCTUnwrap(
-      JSONSerialization.jsonObject(with: data) as? [String: Any]
-    )
-
-    XCTAssertEqual(json["unloaded_at"] as? String, "2026-08-29T10:00:00.000Z")
-    XCTAssertEqual(json["outcome"] as? String, "shot")
+    let json = try JSONDecoder().decode([String: String].self, from: JSONEncoder().encode(params))
+    XCTAssertEqual(json, [
+      "p_user_id": "owner", "p_loaded_id": load.uuidString, "p_outcome": "shot",
+      "p_note": "Nikon F3", "p_trip_id": trip.uuidString,
+    ])
   }
 }

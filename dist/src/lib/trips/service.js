@@ -1,6 +1,6 @@
 import { v4 as uuidv4 } from "uuid";
 import { tripSchema } from "./schema.js";
-import { deleteTripById, deleteTripFilmReservation, insertTrip, insertTripFilmReservation, listFilmUsageForTrip, listFilmsWithAvailabilityByUser, listPastTripsPendingCompletion, listTripFilmsForConsumption, listTripsByUserWithFilmQuantities, selectTripById, selectFilmAvailabilityById, selectTripFilmReservation, selectTripWithFilms, updateTripById, updateTripFilmReservation, } from "./repository.js";
+import { deleteTripById, deleteTripFilmReservation, insertTrip, insertTripFilmReservation, listFilmsWithAvailabilityByUser, listPastTripsPendingCompletion, listTripsByUserWithFilmQuantities, selectTripById, selectFilmAvailabilityById, selectTripFilmReservation, selectTripWithFilms, updateTripById, updateTripFilmReservation, } from "./repository.js";
 const TRIP_STATUS_PRIORITY = {
     ongoing: 0,
     upcoming: 1,
@@ -125,13 +125,13 @@ export async function addFilmToTripForUser(supabase, userId, tripId, filmId, qua
     if ((availability.available_count ?? 0) < quantity) {
         throw new Error(`Not enough available stock. Available: ${availability.available_count ?? 0}, Requested: ${quantity}`);
     }
-    const { data: existingReservation } = await selectTripFilmReservation(supabase, tripId, filmId);
+    const existingReservation = await selectTripFilmReservation(supabase, userId, tripId, filmId);
     if (existingReservation) {
         const { error } = await updateTripFilmReservation(supabase, tripId, filmId, existingReservation.quantity + quantity);
         if (error) {
             throw error;
         }
-        return;
+        return existingReservation;
     }
     const { error } = await insertTripFilmReservation(supabase, tripId, filmId, quantity);
     if (error) {
@@ -142,22 +142,27 @@ export async function updateFilmQuantityInTripForUser(supabase, userId, tripId, 
     if (quantity < 1) {
         throw new Error("Quantity must be at least 1");
     }
-    await ensureTripOwned(supabase, tripId, userId);
+    const reservation = await selectTripFilmReservation(supabase, userId, tripId, filmId);
+    if (!reservation)
+        throw new Error("Film reservation not found for this trip");
+    // The database checks the new total under the same lock as camera loads.
     const { error } = await updateTripFilmReservation(supabase, tripId, filmId, quantity);
-    if (error) {
-        throw error;
-    }
+    if (error)
+        throw new Error(error.message);
+    return reservation;
 }
 export async function removeFilmFromTripForUser(supabase, userId, tripId, filmId) {
-    await ensureTripOwned(supabase, tripId, userId);
+    const reservation = await selectTripFilmReservation(supabase, userId, tripId, filmId);
+    if (!reservation)
+        throw new Error("Film reservation not found for this trip");
     const { error } = await deleteTripFilmReservation(supabase, tripId, filmId);
-    if (error) {
-        throw error;
-    }
+    if (error)
+        throw new Error(error.message);
+    return reservation;
 }
 export async function getTripWithFilmsForUser(supabase, userId, tripId) {
     const trip = await ensureTripOwned(supabase, tripId, userId);
-    const { data: tripFilms, error } = await selectTripWithFilms(supabase, tripId);
+    const { data: tripFilms, error } = await selectTripWithFilms(supabase, tripId, userId);
     if (error) {
         throw error;
     }
@@ -176,51 +181,15 @@ export async function getFilmsWithAvailabilityForUser(supabase, userId) {
     }
     return (data || []);
 }
-export async function consumeTripFilmsForUser(supabase, userId, tripId, reduceFilmCount) {
-    const trip = await ensureTripOwned(supabase, tripId, userId);
-    const { data: tripFilms, error: filmsError } = await listTripFilmsForConsumption(supabase, tripId);
-    if (filmsError) {
-        return { success: false, error: "Failed to fetch trip films" };
-    }
-    if (!tripFilms || tripFilms.length === 0) {
-        return { success: true };
-    }
-    const { data: existingUsage, error: usageError } = await listFilmUsageForTrip(supabase, tripId);
-    if (usageError) {
-        return { success: false, error: "Failed to check existing usage" };
-    }
-    const alreadyConsumedFilmIds = new Set(existingUsage?.map((usage) => usage.film_id) || []);
-    for (const tripFilm of tripFilms) {
-        if (alreadyConsumedFilmIds.has(tripFilm.film_id)) {
-            continue;
-        }
-        const result = await reduceFilmCount(tripFilm.film_id, tripFilm.quantity, `Trip: ${trip.title} (completed)`, tripId);
-        if (result.error) {
-            return {
-                success: false,
-                error: `Failed to consume film: ${result.error}`,
-            };
-        }
-    }
-    return { success: true };
-}
-export async function updateTripStatusForUser(supabase, userId, tripId, status, reduceFilmCount) {
-    if (status === "completed") {
-        const consumeResult = await consumeTripFilmsForUser(supabase, userId, tripId, reduceFilmCount);
-        if (!consumeResult.success) {
-            return {
-                success: false,
-                error: `Failed to consume films: ${consumeResult.error}`,
-            };
-        }
-    }
+export async function updateTripStatusForUser(supabase, userId, tripId, status) {
+    // The status trigger deducts outstanding rolls in this transaction.
     const { error } = await updateTripById(supabase, tripId, { status }, userId);
     if (error) {
-        throw error;
+        return { success: false, error: error.message };
     }
     return { success: true };
 }
-export async function consumePastTripFilmsForUser(supabase, userId, reduceFilmCount) {
+export async function consumePastTripFilmsForUser(supabase, userId) {
     const today = new Date();
     const bufferDate = new Date(today);
     bufferDate.setDate(today.getDate() - 1);
@@ -233,11 +202,11 @@ export async function consumePastTripFilmsForUser(supabase, userId, reduceFilmCo
     }
     let consumed = 0;
     for (const trip of pastTrips) {
-        const consumeResult = await consumeTripFilmsForUser(supabase, userId, trip.id, reduceFilmCount);
-        if (consumeResult.success) {
-            await updateTripById(supabase, trip.id, { status: "completed" });
-            consumed++;
+        const result = await updateTripStatusForUser(supabase, userId, trip.id, "completed");
+        if (!result.success) {
+            return { ...result, consumed };
         }
+        consumed++;
     }
     return { success: true, consumed };
 }

@@ -8,12 +8,11 @@ function jsonResult(data) {
 function describeEntry(entry) {
     return {
         loaded_id: entry.id,
-        camera: entry.camera
-            ? `${entry.camera.brand} ${entry.camera.name}`
-            : entry.camera_id,
-        film: entry.film ? `${entry.film.brand} ${entry.film.name}` : entry.film_id,
-        film_id: entry.film_id,
-        camera_id: entry.camera_id,
+        // A related row filtered out by its owner must not expose its raw ID.
+        camera: entry.camera ? `${entry.camera.brand} ${entry.camera.name}` : null,
+        film: entry.film ? `${entry.film.brand} ${entry.film.name}` : null,
+        film_id: entry.film?.id ?? null,
+        camera_id: entry.camera?.id ?? null,
         box_speed: entry.film?.iso ?? null,
         shot_at_iso: entry.shot_at_iso ?? null,
         format: entry.film?.format ?? null,

@@ -8,10 +8,8 @@ import {
   deleteTripFilmReservation,
   insertTrip,
   insertTripFilmReservation,
-  listFilmUsageForTrip,
   listFilmsWithAvailabilityByUser,
   listPastTripsPendingCompletion,
-  listTripFilmsForConsumption,
   listTripsByUserWithFilmQuantities,
   selectTripById,
   selectFilmAvailabilityById,
@@ -270,8 +268,9 @@ export async function addFilmToTripForUser(
     );
   }
 
-  const { data: existingReservation } = await selectTripFilmReservation(
+  const existingReservation = await selectTripFilmReservation(
     supabase,
+    userId,
     tripId,
     filmId
   );
@@ -288,7 +287,7 @@ export async function addFilmToTripForUser(
       throw error;
     }
 
-    return;
+    return existingReservation;
   }
 
   const { error } = await insertTripFilmReservation(
@@ -314,8 +313,10 @@ export async function updateFilmQuantityInTripForUser(
     throw new Error("Quantity must be at least 1");
   }
 
-  await ensureTripOwned(supabase, tripId, userId);
+  const reservation = await selectTripFilmReservation(supabase, userId, tripId, filmId);
+  if (!reservation) throw new Error("Film reservation not found for this trip");
 
+  // The database checks the new total under the same lock as camera loads.
   const { error } = await updateTripFilmReservation(
     supabase,
     tripId,
@@ -323,9 +324,8 @@ export async function updateFilmQuantityInTripForUser(
     quantity
   );
 
-  if (error) {
-    throw error;
-  }
+  if (error) throw new Error(error.message);
+  return reservation;
 }
 
 export async function removeFilmFromTripForUser(
@@ -334,13 +334,13 @@ export async function removeFilmFromTripForUser(
   tripId: string,
   filmId: string
 ) {
-  await ensureTripOwned(supabase, tripId, userId);
+  const reservation = await selectTripFilmReservation(supabase, userId, tripId, filmId);
+  if (!reservation) throw new Error("Film reservation not found for this trip");
 
   const { error } = await deleteTripFilmReservation(supabase, tripId, filmId);
 
-  if (error) {
-    throw error;
-  }
+  if (error) throw new Error(error.message);
+  return reservation;
 }
 
 export async function getTripWithFilmsForUser(
@@ -349,7 +349,7 @@ export async function getTripWithFilmsForUser(
   tripId: string
 ): Promise<{ trip: Trip; films: FilmWithReservedQuantity[] }> {
   const trip = await ensureTripOwned(supabase, tripId, userId);
-  const { data: tripFilms, error } = await selectTripWithFilms(supabase, tripId);
+  const { data: tripFilms, error } = await selectTripWithFilms(supabase, tripId, userId);
 
   if (error) {
     throw error;
@@ -379,100 +379,17 @@ export async function getFilmsWithAvailabilityForUser(
   return (data || []) as FilmWithAvailability[];
 }
 
-export async function consumeTripFilmsForUser(
-  supabase: SupabaseClient,
-  userId: string,
-  tripId: string,
-  reduceFilmCount: (
-    filmId: string,
-    quantity: number,
-    usageNote: string,
-    tripId?: string
-  ) => Promise<{ success?: boolean; error?: string }>
-) {
-  const trip = await ensureTripOwned(supabase, tripId, userId);
-
-  const { data: tripFilms, error: filmsError } = await listTripFilmsForConsumption(
-    supabase,
-    tripId
-  );
-
-  if (filmsError) {
-    return { success: false, error: "Failed to fetch trip films" };
-  }
-
-  if (!tripFilms || tripFilms.length === 0) {
-    return { success: true };
-  }
-
-  const { data: existingUsage, error: usageError } = await listFilmUsageForTrip(
-    supabase,
-    tripId
-  );
-
-  if (usageError) {
-    return { success: false, error: "Failed to check existing usage" };
-  }
-
-  const alreadyConsumedFilmIds = new Set(
-    existingUsage?.map((usage) => usage.film_id) || []
-  );
-
-  for (const tripFilm of tripFilms) {
-    if (alreadyConsumedFilmIds.has(tripFilm.film_id)) {
-      continue;
-    }
-
-    const result = await reduceFilmCount(
-      tripFilm.film_id,
-      tripFilm.quantity,
-      `Trip: ${trip.title} (completed)`,
-      tripId
-    );
-
-    if (result.error) {
-      return {
-        success: false,
-        error: `Failed to consume film: ${result.error}`,
-      };
-    }
-  }
-
-  return { success: true };
-}
-
 export async function updateTripStatusForUser(
   supabase: SupabaseClient,
   userId: string,
   tripId: string,
-  status: Trip["status"],
-  reduceFilmCount: (
-    filmId: string,
-    quantity: number,
-    usageNote: string,
-    tripId?: string
-  ) => Promise<{ success?: boolean; error?: string }>
+  status: Trip["status"]
 ) {
-  if (status === "completed") {
-    const consumeResult = await consumeTripFilmsForUser(
-      supabase,
-      userId,
-      tripId,
-      reduceFilmCount
-    );
-
-    if (!consumeResult.success) {
-      return {
-        success: false,
-        error: `Failed to consume films: ${consumeResult.error}`,
-      };
-    }
-  }
-
+  // The status trigger deducts outstanding rolls in this transaction.
   const { error } = await updateTripById(supabase, tripId, { status }, userId);
 
   if (error) {
-    throw error;
+    return { success: false, error: error.message };
   }
 
   return { success: true };
@@ -480,13 +397,7 @@ export async function updateTripStatusForUser(
 
 export async function consumePastTripFilmsForUser(
   supabase: SupabaseClient,
-  userId: string,
-  reduceFilmCount: (
-    filmId: string,
-    quantity: number,
-    usageNote: string,
-    tripId?: string
-  ) => Promise<{ success?: boolean; error?: string }>
+  userId: string
 ) {
   const today = new Date();
   const bufferDate = new Date(today);
@@ -509,17 +420,11 @@ export async function consumePastTripFilmsForUser(
   let consumed = 0;
 
   for (const trip of pastTrips) {
-    const consumeResult = await consumeTripFilmsForUser(
-      supabase,
-      userId,
-      trip.id,
-      reduceFilmCount
-    );
-
-    if (consumeResult.success) {
-      await updateTripById(supabase, trip.id, { status: "completed" });
-      consumed++;
+    const result = await updateTripStatusForUser(supabase, userId, trip.id, "completed");
+    if (!result.success) {
+      return { ...result, consumed };
     }
+    consumed++;
   }
 
   return { success: true, consumed };

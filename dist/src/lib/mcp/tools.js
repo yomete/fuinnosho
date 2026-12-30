@@ -4,6 +4,7 @@ import { createFilmToolHandlers } from "./film-tools.js";
 import { createTripToolHandlers } from "./trip-tools.js";
 import { createGearToolHandlers } from "./gear-tools.js";
 import { createLoadedToolHandlers } from "./loaded-tools.js";
+import { createMcpSupabaseClient } from "./supabase.js";
 export { formatDimensions, getExposuresPerRoll };
 function jsonSchemaPrimitiveToZodSchema(schema) {
     let zodSchema;
@@ -371,7 +372,7 @@ export const TOOL_DEFINITIONS = [
                 },
                 status: {
                     type: "string",
-                    description: "Trip status (upcoming, ongoing, past, completed)",
+                    description: "Completing a trip records any reserved rolls not already logged as shot for this trip. Reduce reservations for unused rolls first.",
                     enum: ["upcoming", "ongoing", "past", "completed"],
                 },
             },
@@ -679,6 +680,9 @@ export const TOOL_DEFINITIONS = [
     },
 ];
 export function createToolHandlers(supabase, userId) {
+    if (!userId?.trim()) {
+        throw new Error("MCP_USER_ID is required for inventory access.");
+    }
     const filmHandlers = createFilmToolHandlers(supabase, userId);
     const tripHandlers = createTripToolHandlers(supabase, userId);
     const gearHandlers = createGearToolHandlers(supabase, userId);
@@ -714,5 +718,26 @@ export function createToolHandlers(supabase, userId) {
         get_loaded_films: loadedHandlers.getLoadedFilms,
         load_film: loadedHandlers.loadFilm,
         unload_film: loadedHandlers.unloadFilm,
+    };
+}
+// Both transports can list tools and answer ping without database credentials.
+export function createConfiguredToolRunner() {
+    let handlers;
+    return async (name, args) => {
+        if (name === "ping")
+            return ping();
+        if (!TOOL_DEFINITIONS.some((tool) => tool.name === name)) {
+            return errorResult(`Unknown tool: ${name}`);
+        }
+        if (!handlers) {
+            try {
+                const { supabase, userId } = createMcpSupabaseClient();
+                handlers = createToolHandlers(supabase, userId);
+            }
+            catch (error) {
+                return errorResult(error instanceof Error ? error.message : String(error));
+            }
+        }
+        return runTool(handlers, name, args);
     };
 }

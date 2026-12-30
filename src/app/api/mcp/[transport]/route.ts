@@ -1,8 +1,6 @@
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
-import { createMcpSupabaseClient } from "@/lib/mcp/supabase";
 import {
-  createToolHandlers,
-  runTool,
+  createConfiguredToolRunner,
   TOOL_DEFINITIONS,
   jsonSchemaObjectToZodRawShape,
   type MCPToolResult,
@@ -11,15 +9,14 @@ import { verifyMcpCredential } from "@/lib/mcp/oauth";
 
 const handler = createMcpHandler(
   (server) => {
-    const { supabase, userId } = createMcpSupabaseClient();
-    const tools = createToolHandlers(supabase, userId);
+    const runTool = createConfiguredToolRunner();
 
     for (const def of TOOL_DEFINITIONS) {
       server.registerTool(def.name, {
         description: def.description,
         inputSchema: jsonSchemaObjectToZodRawShape(def.inputSchema),
       }, async (args) => {
-        return (await runTool(tools, def.name, args)) as MCPToolResult & {
+        return (await runTool(def.name, args)) as MCPToolResult & {
           [key: string]: unknown;
         };
       });

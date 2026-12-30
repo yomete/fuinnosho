@@ -22,6 +22,20 @@ struct FilmUsage: Identifiable, Codable, Hashable {
   }
 }
 
+struct FilmShot: Encodable {
+  let userId: String
+  let filmId: UUID
+  let quantity: Int
+  let note: String
+
+  enum CodingKeys: String, CodingKey {
+    case userId = "p_user_id"
+    case filmId = "p_film_id"
+    case quantity = "p_quantity"
+    case note = "p_note"
+  }
+}
+
 struct NewFilmUsage: Encodable {
   var filmId: String
   var quantity: Int

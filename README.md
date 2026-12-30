@@ -58,7 +58,7 @@ pnpm install --frozen-lockfile
 cp .env.example .env.local
 ```
 
-Follow the [database guide](docs/DATABASE.md) to apply the three SQL files in order. [Create a test account](docs/SETUP.md#prepare-a-development-project) and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local`. Normal sign-in does not require a service role key.
+Follow the [database guide](docs/DATABASE.md) to apply the SQL files in order. [Create a test account](docs/SETUP.md#prepare-a-development-project) and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local`. Normal sign-in does not require a service role key.
 
 Run `pnpm dev` and open [the login page](http://localhost:3000/login). For sample inventory, see [optional demo data](docs/SETUP.md#optional-demo-data).
 

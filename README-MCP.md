@@ -13,17 +13,14 @@ Set the variables on the machine running the MCP server. Local stdio uses the No
 | `NEXT_PUBLIC_SUPABASE_URL` | Required for database access. Use the URL of the Supabase project that holds your inventory. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required unless you provide a service role key. The server connects anonymously, so database policies can hide rows or reject writes. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Alternative to the anon key. It takes precedence if both are present and bypasses row level security (RLS). Keep it private. |
-| `MCP_USER_ID` | Set this to the owner's Supabase Auth UUID for both connections. The server can start without it, but the behavior differs below. |
+| `MCP_USER_ID` | Required for every database tool on both connections. Use the inventory owner's Supabase Auth UUID. |
 | `MCP_QUERY_TIMEOUT_MS` | Optional. Each Supabase request times out after 10,000 milliseconds by default. One tool call can make several requests. |
 | `MCP_API_TOKEN` | Required for remote access only. Use a long, random secret for the authorization page and direct bearer access. |
 | `MCP_OAUTH_SECRET` | Optional, remote only. The server derives its OAuth signing key from this secret or, by default, from `MCP_API_TOKEN`. |
 
-`MCP_USER_ID` selects an owner for tools that check it. It does not authenticate a Supabase user or limit the database key's permissions. For example, `filter_films` does not filter by owner, and `edit_trip` updates by trip ID alone. Do not use a service role key to isolate users in a shared database.
+If `MCP_USER_ID` is missing or invalid, you can list tools and call `ping`. Both servers reject database calls before contacting Supabase. All connected clients share the configured inventory. The owner filter does not sign in a Supabase user or restrict the database key itself.
 
-If you omit `MCP_USER_ID`:
-
-- **Local:** On the first tool call other than `ping`, the server looks up one visible `trips.user_id` and keeps it for the process. The query has no sort order, so it can select the wrong owner. If the lookup fails or finds no ID, the call fails, even for reads. The local server refuses writes without a resolved ID.
-- **Remote:** The HTTP route passes an empty user ID to the tools. It does not look up a trip or apply the local write check. Some queries can read or change records without an owner filter. Loaded film tools reject the call.
+Before upgrading, apply the [inventory migration](docs/DATABASE.md#apply-the-migrations). **Completing a trip with `edit_trip` now deducts outstanding rolls.** Reduce or remove reservations for unused rolls first. If you reserved three rolls and already logged one shot roll for that trip, completion records two more.
 
 ## Local setup with Claude Desktop
 
@@ -67,7 +64,7 @@ To revoke direct bearer access, rotate `MCP_API_TOKEN` and redeploy. By default,
 
 ## Check the connection
 
-Ask the client to call `ping` with `{}`. It returns `ok` and `server_version` without querying Supabase. Local `ping` can succeed in test mode without database credentials. Remote requests still require authentication and server configuration.
+Ask the client to call `ping` with `{}`. It returns `ok` and `server_version` without querying Supabase. Remote requests still require authentication.
 
 Next, ask for `get_film_inventory` with `{"include_availability": true}`. Check that you recognize the inventory before approving any changes. If the result is empty or unexpected, check the project, owner ID and database permissions. If a write times out, check the records before retrying. The database may already have applied the change.
 

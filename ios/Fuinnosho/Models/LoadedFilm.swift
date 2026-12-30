@@ -119,32 +119,19 @@ struct NewLoadedFilm: Encodable {
   }
 }
 
-struct LoadedFilmUnloadUpdate: Encodable {
-  var unloadedAt: String?
-  var outcome: String?
+struct FinishLoadedRoll: Encodable {
+  let userId: String
+  let loadedId: UUID
+  let outcome: String
+  let note: String
+  let tripId: UUID?
 
   enum CodingKeys: String, CodingKey {
-    case unloadedAt = "unloaded_at"
-    case outcome
-  }
-
-  /// Both columns are always written, including as JSON null. The synthesized
-  /// encoder omits nil, which would turn the rollback of a failed unload into
-  /// an empty update that quietly leaves the roll unloaded.
-  func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-
-    if let unloadedAt {
-      try container.encode(unloadedAt, forKey: .unloadedAt)
-    } else {
-      try container.encodeNil(forKey: .unloadedAt)
-    }
-
-    if let outcome {
-      try container.encode(outcome, forKey: .outcome)
-    } else {
-      try container.encodeNil(forKey: .outcome)
-    }
+    case userId = "p_user_id"
+    case loadedId = "p_loaded_id"
+    case outcome = "p_outcome"
+    case note = "p_note"
+    case tripId = "p_trip_id"
   }
 }
 

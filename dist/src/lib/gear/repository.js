@@ -2,28 +2,23 @@ export async function insertGear(supabase, data) {
     return supabase.from("gear").insert(data).select().single();
 }
 export async function updateGearById(supabase, gearId, data, userId) {
-    let query = supabase.from("gear").update(data).eq("id", gearId);
-    if (userId) {
-        query = query.eq("user_id", userId);
-    }
-    return query;
+    return supabase.from("gear").update(data).eq("id", gearId).eq("user_id", userId);
 }
 export async function selectGearById(supabase, gearId, userId) {
-    let query = supabase.from("gear").select("*").eq("id", gearId);
-    if (userId) {
-        query = query.eq("user_id", userId);
-    }
-    return query.single();
+    return supabase
+        .from("gear")
+        .select("*")
+        .eq("id", gearId)
+        .eq("user_id", userId)
+        .single();
 }
 export async function selectGearSummaryById(supabase, gearId, userId) {
-    let query = supabase
+    return supabase
         .from("gear")
         .select("id, name, brand, type")
-        .eq("id", gearId);
-    if (userId) {
-        query = query.eq("user_id", userId);
-    }
-    return query.single();
+        .eq("id", gearId)
+        .eq("user_id", userId)
+        .single();
 }
 export async function listGearByUser(supabase, userId) {
     return supabase
@@ -35,18 +30,13 @@ export async function listGearByUser(supabase, userId) {
         .order("name", { ascending: true });
 }
 export async function deleteGearById(supabase, gearId, userId) {
-    let query = supabase.from("gear").delete().eq("id", gearId);
-    if (userId) {
-        query = query.eq("user_id", userId);
-    }
-    return query;
+    return supabase.from("gear").delete().eq("id", gearId).eq("user_id", userId);
 }
-export async function selectGearReservations(supabase, gearId) {
+export async function selectGearReservations(supabase, gearId, userId) {
     return supabase
         .from("trip_gear")
-        .select(`
-      trips (title, start_date, end_date)
-    `)
+        .select("trips!inner(title, start_date, end_date)")
+        .eq("trips.user_id", userId)
         .eq("gear_id", gearId);
 }
 export async function selectTripGearReservation(supabase, tripId, gearId) {
@@ -71,12 +61,10 @@ export async function deleteTripGearReservation(supabase, tripId, gearId) {
         .eq("trip_id", tripId)
         .eq("gear_id", gearId);
 }
-export async function selectGearForTrip(supabase, tripId) {
+export async function selectGearForTrip(supabase, tripId, userId) {
     return supabase
         .from("trip_gear")
-        .select(`
-        *,
-        gear (*)
-      `)
+        .select("*, gear!inner(*)")
+        .eq("gear.user_id", userId)
         .eq("trip_id", tripId);
 }

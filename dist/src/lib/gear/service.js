@@ -6,8 +6,14 @@ function getTripReservationEntry(reservation) {
         ? reservation.trips[0]
         : reservation.trips;
 }
-function normalizeGearInput(data) {
+async function normalizeGearInput(supabase, userId, data) {
     const validatedData = gearSchema.parse(data);
+    if (validatedData.camera_id) {
+        const camera = await ensureGearOwned(supabase, validatedData.camera_id, userId);
+        if (camera.type !== "camera") {
+            throw new Error("Camera not found");
+        }
+    }
     return {
         ...validatedData,
         purchase_price: validatedData.purchase_price !== undefined
@@ -45,7 +51,7 @@ async function ensureTripOwned(supabase, tripId, userId) {
     return trip;
 }
 export async function createGearForUser(supabase, userId, data) {
-    const gearData = normalizeGearInput(data);
+    const gearData = await normalizeGearInput(supabase, userId, data);
     const { data: gear, error } = await insertGear(supabase, {
         ...gearData,
         user_id: userId,
@@ -56,7 +62,7 @@ export async function createGearForUser(supabase, userId, data) {
     return gear;
 }
 export async function updateGearForUser(supabase, userId, gearId, data) {
-    const gearData = normalizeGearInput(data);
+    const gearData = await normalizeGearInput(supabase, userId, data);
     const { error } = await updateGearById(supabase, gearId, gearData, userId);
     if (error) {
         throw error;
@@ -69,7 +75,10 @@ export async function updateGearForUser(supabase, userId, gearId, data) {
 }
 export async function deleteGearForUser(supabase, userId, gearId) {
     await ensureGearOwned(supabase, gearId, userId);
-    const { data: reservations } = await selectGearReservations(supabase, gearId);
+    const { data: reservations, error: reservationError } = await selectGearReservations(supabase, gearId, userId);
+    if (reservationError) {
+        throw reservationError;
+    }
     const upcomingReservations = (reservations || []).filter((reservation) => {
         const trip = getTripReservationEntry(reservation);
         const reservationDate = trip?.start_date ?? trip?.trip_date ?? trip?.end_date;
@@ -127,7 +136,7 @@ export async function getGearForTripForUser(supabase, userId, tripId) {
         throw new Error("User not authenticated");
     }
     await ensureTripOwned(supabase, tripId, userId);
-    const { data, error } = await selectGearForTrip(supabase, tripId);
+    const { data, error } = await selectGearForTrip(supabase, tripId, userId);
     if (error) {
         throw error;
     }
