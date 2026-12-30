@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/playwright-report/
+/test-results/
 .mobile-ui-fixture*.json
 
 # next.js
@@ -31,14 +33,19 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# local credentials and Supabase CLI state
 .env*
+!/.env.example
+/supabase/.temp/
+/claude_desktop_config*.json
+!/claude_desktop_config_example.json
 
 # vercel
 .vercel
 
 # mcp
 dist/node_modules
+/fuinnosho.env
 
 # xcode
 xcuserdata/

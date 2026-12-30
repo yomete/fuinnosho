@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "fuinnosho-film-inventory": {
-      "command": "npx",
-      "args": ["tsx", "/Users/yomi/Documents/batcave/fuinnosho/mcp-server.ts"]
-    }
-  }
-}

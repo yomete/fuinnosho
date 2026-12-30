@@ -19,6 +19,6 @@
     "sourceMap": false,
     "allowImportingTsExtensions": false
   },
-  "include": ["mcp-server.ts", "src/lib/mcp/**/*.ts"],
+  "include": ["mcp-server.ts"],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

@@ -1,111 +1,30 @@
 # Contributing to Fuinnosho
 
-Thank you for your interest in contributing to Fuinnosho! This document provides guidelines for contributing to the project.
+Read the [code of conduct](CODE_OF_CONDUCT.md) before contributing. Search [existing issues](https://github.com/yomete/fuinnosho/issues) before reporting a bug or proposing a feature. Use fictional data in examples, logs and screenshots.
 
-## Getting Started
+## Set up a branch
 
-1. Fork the repository
-2. Clone your fork: `git clone https://github.com/YOUR_USERNAME/fuinnosho.git`
-3. Create a branch: `git checkout -b feature/your-feature-name`
-4. Make your changes
-5. Run tests: `pnpm test`
-6. Commit your changes
-7. Push to your fork and submit a pull request
+Fork the repository and clone your fork. Create a branch from `main` for one change. Follow the [setup guide](docs/SETUP.md) for prerequisites and configuration. You can run unit tests without a Supabase project.
 
-## Development Setup
+## Check your change
 
-See [docs/SETUP.md](docs/SETUP.md) for detailed setup instructions.
+Run these commands from the repository root. The web build needs the public Supabase settings from `.env.local`.
 
-```bash
-pnpm install
-cp .env.example .env.local
-# Configure your .env.local
-pnpm dev
-```
-
-## Code Style
-
-- Use TypeScript for all new code
-- Follow existing patterns in the codebase
-- Use meaningful variable and function names
-- Keep components focused and single-purpose
-
-### Formatting
-
-The project uses Prettier for formatting. Run before committing:
-
-```bash
-pnpm format
-```
-
-### Linting
-
-```bash
+```sh
 pnpm lint
+pnpm exec tsc --noEmit
+pnpm test --run
+pnpm build
 ```
 
-## Testing
+Use `pnpm test` for interactive watch mode. Add a regression test for a bug or a test for the behavior a new feature promises.
 
-- Write tests for new features
-- Ensure existing tests pass before submitting a PR
-- Unit tests use Vitest
-- E2E tests use Playwright
+- For browser changes, follow the [Playwright setup](docs/SETUP.md#local-checks). Use a disposable project and check for skipped tests.
+- For inventory changes, check the [shared MCP tools](src/lib/mcp) and [iOS app](ios/README.md) for the same behavior. Run `pnpm build:mcp` and [check the connection](README-MCP.md#check-the-connection) after MCP changes.
+- For database changes, add `YYYYMMDDHHMMSS_description.sql` under [supabase/migrations](supabase/migrations). Update the types and [database guide](docs/DATABASE.md). Leave migration execution to the maintainer.
 
-```bash
-# Run all tests
-pnpm test
+## Open a pull request
 
-# Run tests in watch mode
-pnpm test:watch
+Explain the problem and how to check the result. Link related issues and note any tests you could not run. Include before and after screenshots for visible changes. Describe any database changes and the order in which to apply them.
 
-# Run E2E tests
-pnpm test:e2e
-```
-
-## Pull Request Process
-
-1. Update documentation if needed
-2. Ensure all tests pass
-3. Update the README if you've added features
-4. Link any related issues in your PR description
-5. Wait for review and address any feedback
-
-### PR Title Format
-
-Use clear, descriptive titles:
-- `feat: add bulk film import`
-- `fix: correct expiration date calculation`
-- `docs: update setup instructions`
-- `refactor: simplify film form validation`
-
-## Reporting Bugs
-
-When reporting bugs, please include:
-- A clear description of the issue
-- Steps to reproduce
-- Expected vs actual behavior
-- Browser/OS information if relevant
-- Screenshots if applicable
-
-## Feature Requests
-
-Feature requests are welcome! Please:
-- Check existing issues first
-- Describe the use case
-- Explain why it would be valuable
-
-## Database Changes
-
-If your contribution requires database changes:
-1. Create a new migration file in `supabase/migrations/`
-2. Use the naming format: `YYYYMMDDHHMMSS_description.sql`
-3. Document the changes in your PR
-4. Do NOT run migrations automatically - maintainers will handle this
-
-## Questions?
-
-Feel free to open an issue for questions or join discussions.
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the MIT license.
+Contributions use the [MIT license](LICENSE).

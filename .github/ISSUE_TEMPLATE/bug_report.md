@@ -26,12 +26,12 @@ What actually happened.
 
 ## Screenshots
 
-If applicable, add screenshots to help explain the problem.
+Use sample data. Remove account details, serial numbers, private trip plans and credentials from screenshots and logs.
 
 ## Environment
 
-- Browser: [e.g., Chrome 120]
-- OS: [e.g., macOS 14.0]
+- Client: [web browser, iOS app or MCP client]
+- OS and version:
 - Version: [e.g., commit hash or release]
 
 ## Additional Context

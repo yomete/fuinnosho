@@ -1,11 +1,10 @@
 ## Summary
 
-Brief description of what this PR does.
+<!-- What problem does this solve? Link a related issue if there is one. -->
 
 ## Changes
 
-- Change 1
-- Change 2
+<!-- Describe changes in behavior. Call out migrations and configuration changes. -->
 
 ## Type of Change
 
@@ -17,17 +16,15 @@ Brief description of what this PR does.
 
 ## Testing
 
-How did you test these changes?
+<!-- Include any skipped checks and explain why. Use disposable data. -->
 
-- [ ] Unit tests pass (`pnpm test`)
+- [ ] Unit tests pass (`pnpm test --run`)
+- [ ] TypeScript passes (`pnpm exec tsc --noEmit`)
 - [ ] Linting passes (`pnpm lint`)
 - [ ] Build succeeds (`pnpm build`)
+- [ ] MCP builds if affected (`pnpm build:mcp`)
 - [ ] Manual testing completed
 
 ## Screenshots
 
-If applicable, add screenshots showing the changes.
-
-## Related Issues
-
-Closes #(issue number)
+<!-- For visible changes, include before and after screenshots with fictional data. -->

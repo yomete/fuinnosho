@@ -1,66 +1,11 @@
-# Codex Development Guidelines
-
-This document contains important guidelines and reminders for Codex when working on the Fuinnosho project.
+# Fuinnosho development guidelines
 
 ## MCP Server Synchronization
 
-**IMPORTANT**: Whenever a new feature is added or modified in the main application, always ensure the MCP server is updated to include the changes.
-
-### Steps to Update MCP Server:
-
-1. **Update Data Models**: Add new fields to the relevant interfaces in:
-
-   - `mcp-server.ts`
-
-2. **Update Tool Schemas**: Modify the tool input schemas to include new fields in:
-
-   - `create_*` tools (for creating new records)
-   - `edit_*` tools (for updating existing records)
-
-3. **Update Handler Functions**: Ensure the handler functions properly process the new fields:
-
-   - Extract new fields from function parameters
-   - Include them in database operations
-   - Handle them in the response data
-
-4. **Rebuild MCP Server**: After making changes, rebuild the server:
-   ```bash
-   npx tsc --project tsconfig.mcp.json
-   ```
-
-### Common Areas That Need MCP Updates:
-
-- **Film Management**: Any changes to film properties, fields, or functionality
-- **Trip Planning**: Updates to trip structures or film/gear reservations
-- **Gear Management**: Changes to gear properties or relationships
-
-### Example Implementation:
-
-When adding a new field like `editing_notes` to films:
-
-1. Add to Film interface: `editing_notes?: string`
-2. Add to create_film tool schema with appropriate description
-3. Add to edit_film tool schema
-4. Update createFilm function to handle the new field
-5. Rebuild the server
-
-This ensures Codex has access to all the latest features when working with your film inventory through the MCP interface.
-
-## Testing and Validation
-
-After updating the MCP server:
-
-- Test the updated tools work correctly
-- Verify new fields appear in responses
-- Ensure backward compatibility is maintained
-- Update any relevant documentation
-
-## File Locations
-
-- **Main MCP Server**: `/mcp-server.ts`
-- **TypeScript Config**: `/tsconfig.mcp.json`
-- **Build Output**: `/dist/mcp-server.js`
-- **Documentation**: `/README-MCP.md`
+- Keep MCP in sync with application features. Update the relevant domain types, schemas and services in `src/lib/`.
+- Update tool definitions in `src/lib/mcp/tools.ts`, argument types and handlers. Check both `mcp-server.ts` and the HTTP route under `src/app/api/mcp/`.
+- Test the changed tools and check that existing clients can still read and write their fields. Update [the MCP guide](README-MCP.md).
+- Run `pnpm build:mcp` to rebuild `dist/mcp-server.js`. Running TypeScript alone skips the import rewrite that Node needs.
 
 ## Database Migrations
 
@@ -83,18 +28,12 @@ Concise rules for building accessible, fast, delightful UIs Use MUST/SHOULD/NEVE
 ## Interactions
 
 - Keyboard
-  - MUST: Full keyboard support per [WAI-ARIA APG](https://wwww3org/WAI/ARIA/apg/patterns/)
+  - MUST: Full keyboard support per [WAI-ARIA APG](https://www.w3.org/WAI/ARIA/apg/patterns/)
   - MUST: Visible focus rings (`:focus-visible`; group with `:focus-within`)
   - MUST: Manage focus (trap, move, and return) per APG patterns
 - Targets & input
   - MUST: Hit target ≥24px (mobile ≥44px) If visual <24px, expand hit area
-  - MUST: Mobile `<input>` font-size ≥16px or set:
-    ```html
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
-    />
-    ```
+  - MUST: Use at least 16px for mobile input text.
   - NEVER: Disable browser zoom
   - MUST: `touch-action: manipulation` to prevent double-tap zoom; set `-webkit-tap-highlight-color` to match design
 - Inputs & forms (behavior)
@@ -191,7 +130,7 @@ Concise rules for building accessible, fast, delightful UIs Use MUST/SHOULD/NEVE
 - SHOULD: Nested radii: child ≤ parent; concentric
 - SHOULD: Hue consistency: tint borders/shadows/text toward bg hue
 - MUST: Accessible charts (color-blind-friendly palettes)
-- MUST: Meet contrast—prefer [APCA](https://apcacontrastcom/) over WCAG 2
+- MUST: Meet contrast—prefer [APCA](https://apcacontrast.com/) over WCAG 2
 - MUST: Increase contrast on `:hover/:active/:focus`
 - SHOULD: Match browser UI to bg
 - SHOULD: Avoid gradient banding (use masks when needed)
