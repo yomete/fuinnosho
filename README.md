@@ -3,177 +3,77 @@
 [![CI](https://github.com/yomete/fuinnosho/actions/workflows/ci.yml/badge.svg)](https://github.com/yomete/fuinnosho/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A film photography inventory management system for analog photographers. Track your film stock, plan trips, and manage gear.
+Fuinnosho helps film photographers keep track of what’s in the fridge, what’s in each camera and what’s packed for the next trip.
 
-Built with Next.js 16, TypeScript, Supabase, and Radix UI.
+**[Try the demo](https://fuinnosho.vercel.app/demo/films)** · [Setup](docs/SETUP.md) · [iOS](ios/README.md) · [MCP](README-MCP.md)
 
-The repo also includes a native SwiftUI iOS companion app in [`ios/`](ios/).
-It talks directly to the same Supabase project for auth, films, gear, trips,
-and shared reservation workflows.
+[![Film inventory in grid view with eight film stocks and counts for available and expiring rolls](docs/screenshots/films-inventory.webp)](docs/screenshots/films-inventory.webp)
 
-## Screenshots
+The demo uses a shared inventory. Anyone can see changes, so use fictional data.
 
-<table>
-  <tr>
-    <td><img src="docs/screenshots/films-inventory.png" alt="Film Inventory" width="400"/></td>
-    <td><img src="docs/screenshots/gear.png" alt="Gear Management" width="400"/></td>
-  </tr>
-  <tr>
-    <td><em>Film Inventory - Track your film stock with expiration dates and availability</em></td>
-    <td><em>Gear Management - Catalog your cameras, lenses, and accessories</em></td>
-  </tr>
-  <tr>
-    <td><img src="docs/screenshots/trips.png" alt="Trip Planning" width="400"/></td>
-    <td><img src="docs/screenshots/usage.png" alt="Usage Analytics" width="400"/></td>
-  </tr>
-  <tr>
-    <td><em>Trip Planning - Plan photo trips and reserve film</em></td>
-    <td><em>Usage Analytics - Monitor consumption patterns and costs</em></td>
-  </tr>
-</table>
+## From the fridge to a finished roll
 
-## Features
+1. Check which rolls expire first. If you load your own cassettes, record how much bulk film you spool.
+2. Open **Now** to see which roll is in each camera, when you loaded it and the exposure index you chose.
+3. Reserve rolls for a trip and pack cameras, lenses and accessories from **Gear**. The available count excludes loaded and reserved rolls.
+4. Open a film stock to see its usage history, notes and trip reservations.
 
-### Film Inventory
-- Track film by brand, ISO, format (35mm, 120, 4x5), and type (color negative, B&W, slide)
-- Expiration date monitoring with visual timeline
-- Bulk film support with automatic roll calculations
-- Usage history and statistics
-- Soft-delete with recovery
+<details>
+<summary>See loaded cameras, gear, trips and usage history</summary>
 
-### Now (Loaded Film)
-- Track which roll is loaded in which camera, with the date it went in
-- Record the EI you're shooting a roll at, prefilled from last time
-- Loaded rolls are held out of trip reservations so a roll is never double-booked
-- Finish a roll as shot (consumes stock, logs usage) or unused (puts it back)
-- Available on the web app and the iOS companion app
+### Loaded cameras
 
-### Gear Management
-- Catalog cameras, lenses, flashes, accessories, and more
-- Track condition, serial numbers, and purchase info
-- Link lenses to cameras
+![A Leica M6 loaded with Portra 400 at EI 320 and a Hasselblad loaded with Ektar 100](docs/screenshots/now.webp)
 
-### Trip Planning
-- Plan photo trips with date ranges and descriptions
-- Reserve films for specific trips
-- Pack gear for each trip
-- Auto-consume reserved films when trips complete
+### Gear
 
-## Tech Stack
+![Cameras, lenses and accessories with condition, purchase date and price](docs/screenshots/gear.webp)
 
-- **Framework**: Next.js 16 (App Router)
-- **Language**: TypeScript
-- **Database**: Supabase (PostgreSQL + Auth)
-- **UI**: Radix UI + Tailwind CSS
-- **Charts**: Recharts
-- **Testing**: Vitest + Playwright
+### Trips
 
-## Quick Start
+![Upcoming and completed trips with dates and reserved roll counts](docs/screenshots/trips.webp)
 
-### Prerequisites
+### Usage history
 
-- Node.js 18+
-- pnpm (recommended) or npm
-- Supabase account
+![Portra 400 stock details, usage totals and dated notes for each shoot](docs/screenshots/usage.webp)
 
-### Installation
+</details>
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/yourusername/fuinnosho.git
-   cd fuinnosho
-   ```
+## Use the same inventory on the go
 
-2. Install dependencies:
-   ```bash
-   pnpm install
-   ```
+The [SwiftUI app](ios/README.md) connects to the same Supabase project as the web app. Sign in with the same account to check a camera or update your stock from your iPhone.
 
-3. Copy the environment file:
-   ```bash
-   cp .env.example .env.local
-   ```
+<img src="docs/screenshots/ios.webp" width="236" alt="Now on iOS showing two loaded cameras and one empty camera">
 
-4. Configure your environment variables in `.env.local`:
-   ```
-   NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-   SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
-   FILM_API_SECRET=your_api_secret
-   ```
+The [Model Context Protocol (MCP) server](README-MCP.md) lets a connected assistant answer questions like “Which 35mm rolls are available for my trip?” It can also change inventory. Review the [access requirements](README-MCP.md#server-environment-and-access) before connecting a client.
 
-5. Run database migrations in your Supabase project (see `supabase/migrations/`)
+## Run the web app locally
 
-6. Start the development server:
-   ```bash
-   pnpm dev
-   ```
+Use Node.js 22.13 or newer, pnpm 10.11.0 and a separate Supabase development project.
 
-7. Open [http://localhost:3000](http://localhost:3000)
-
-For detailed setup instructions, see [docs/SETUP.md](docs/SETUP.md).
-
-## MCP Server (Claude Desktop Integration)
-
-Fuinnosho includes an MCP server for integration with Claude Desktop. See [README-MCP.md](README-MCP.md) for setup instructions.
-
-## iOS Companion App
-
-The native iOS app lives in [`ios/`](ios/) and is generated with XcodeGen from
-[`ios/project.yml`](ios/project.yml). See [`ios/README.md`](ios/README.md) for
-setup, Supabase config, and verification commands.
-
-```bash
-MOBILE_PROBE_USER_ID=<auth-user-id> \
-MOBILE_WRITE_SMOKE=1 \
-MOBILE_SMOKE_CREATE_USER=1 \
-pnpm verify:mobile
+```sh
+git clone https://github.com/yomete/fuinnosho.git
+cd fuinnosho
+pnpm install --frozen-lockfile
+cp .env.example .env.local
 ```
 
-## Project Structure
+Follow the [database guide](docs/DATABASE.md) to apply the three SQL files in order. [Create a test account](docs/SETUP.md#prepare-a-development-project) and set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local`. Normal sign-in does not require a service role key.
 
-```
-ios/
-├── Fuinnosho/        # SwiftUI app source
-├── FuinnoshoTests/   # XCTest coverage
-└── project.yml       # XcodeGen project definition
+Run `pnpm dev` and open [the login page](http://localhost:3000/login). For sample inventory, see [optional demo data](docs/SETUP.md#optional-demo-data).
 
-src/
-├── app/              # Next.js App Router pages
-│   ├── now/          # What's loaded in your cameras
-│   ├── films/        # Film inventory
-│   ├── gear/         # Gear management
-│   ├── trips/        # Trip planning
-│   └── settings/     # Account settings
-├── components/       # React components
-├── lib/              # Utilities and Supabase client
-└── types/            # TypeScript types
+## Find your way around the code
 
-supabase/
-└── migrations/       # Database migrations
-```
+| Area | Start here |
+| --- | --- |
+| Web | [Next.js routes and server actions](src/app), [React components](src/components) |
+| Inventory | [Film](src/lib/films), [loaded cameras](src/lib/loaded), [gear](src/lib/gear) and [trip](src/lib/trips) services |
+| MCP | [Local server](mcp-server.ts), [HTTP endpoint](src/app/api/mcp), [shared tools](src/lib/mcp) |
+| iOS | [SwiftUI source](ios/Fuinnosho) and [XcodeGen project](ios/project.yml) |
+| Database | [Supabase migrations](supabase/migrations) and [sample inventory](src/lib/seed-data.ts) |
 
-## Testing
+Run `pnpm test --run` for the unit tests. See [Contributing](CONTRIBUTING.md) for the other checks. Fuinnosho uses the [MIT license](LICENSE).
 
-```bash
-# Run unit tests
-pnpm test
+## Why Fuinnosho?
 
-# Run tests with coverage
-pnpm test:coverage
-
-# Run E2E tests
-pnpm test:e2e
-```
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on how to contribute.
-
-## License
-
-[MIT](LICENSE)
-
----
-
-*Fuinnosho* (封印書) - A reference to the [Scroll of Seals](https://naruto.fandom.com/wiki/Scroll_of_Seals) from Naruto. Film rolls resemble the scroll's visual design.
+Fuinnosho (封印書) takes its name from the Scroll of Seals in *Naruto*. A roll of film looks a little like the scroll.
