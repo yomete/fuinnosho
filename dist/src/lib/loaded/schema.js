@@ -18,7 +18,7 @@ export const loadFilmSchema = z.object({
 });
 export const unloadFilmSchema = z.object({
     outcome: z.enum(unloadOutcomeValues, {
-        required_error: "Outcome is required",
+        error: (issue) => issue.input === undefined ? "Outcome is required" : undefined,
     }),
     trip_id: z
         .string()

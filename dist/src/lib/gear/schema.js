@@ -18,7 +18,7 @@ export const gearSchema = z.object({
     name: z.string().min(1, "Name is required"),
     brand: z.string().min(1, "Brand is required"),
     type: z.enum(gearTypeValues, {
-        required_error: "Type is required",
+        error: (issue) => issue.input === undefined ? "Type is required" : undefined,
     }),
     model: z
         .string()
@@ -34,7 +34,7 @@ export const gearSchema = z.object({
         .optional(),
     purchase_price: z.number().positive().optional(),
     condition: z.enum(gearConditionValues, {
-        required_error: "Condition is required",
+        error: (issue) => issue.input === undefined ? "Condition is required" : undefined,
     }),
     notes: z
         .string()
