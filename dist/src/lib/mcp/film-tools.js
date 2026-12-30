@@ -16,6 +16,7 @@ export function createFilmToolHandlers(supabase, userId) {
             .from(tableName)
             .select("*")
             .eq("user_id", userId)
+            .is("deleted_at", null)
             .order("brand", { ascending: true })
             .order("name", { ascending: true });
         if (error) {

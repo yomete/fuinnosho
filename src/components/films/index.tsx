@@ -72,7 +72,7 @@ async function FilmsContent() {
       </Tabs>
 
       {/* Deleted Films Section */}
-      <DeletedFilmsSection />
+      <DeletedFilmsSection activeFilmCount={films.length} />
     </div>
   );
 }

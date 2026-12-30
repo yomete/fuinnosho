@@ -94,6 +94,7 @@ export async function listFilmsWithAvailabilityByUser(supabase, userId) {
         .from("films_with_availability")
         .select("*")
         .eq("user_id", userId)
+        .is("deleted_at", null)
         .order("created_at", { ascending: false });
 }
 export async function listPastTripsPendingCompletion(supabase, userId, beforeDate) {
