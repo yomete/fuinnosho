@@ -17,6 +17,7 @@ type MockFn = ReturnType<typeof vi.fn>;
 type MockSupabase = {
   [method in ChainMethod]: MockFn;
 } & {
+  rpc: MockFn;
   single: MockFn;
   auth: {
     getUser: MockFn;
@@ -31,6 +32,7 @@ function createChainableMock() {
     mock[method] = vi.fn().mockImplementation(() => mock);
   });
 
+  mock.rpc = vi.fn();
   mock.single = vi.fn();
   mock.auth = {
     getUser: vi.fn(),
@@ -716,124 +718,17 @@ describe("reduceFilmCount", () => {
     mockSupabase.auth.getUser.mockResolvedValue({ data: { user: mockUser }, error: null });
   });
 
-  it("reduces film count and logs usage", async () => {
-    const filmWithCount = { count: 10, is_bulk_film: false, user_id: "user-123" };
-    mockSupabase.single.mockResolvedValue({ data: filmWithCount, error: null });
-    // Handle update().eq() chain
-    mockSupabase.eq.mockImplementation(() => {
-      const result = { ...mockSupabase };
-      return Object.assign(result, Promise.resolve({ error: null }));
+  it("returns the committed count for the signed-in user's shot", async () => {
+    mockSupabase.rpc.mockResolvedValueOnce({ data: 8, error: null });
+    expect(await reduceFilmCount("film-1", 2, "Walk", "trip-1")).toEqual({ success: true, newCount: 8 });
+    expect(mockSupabase.rpc).toHaveBeenCalledWith("record_film_shot", {
+      p_user_id: mockUser.id, p_film_id: "film-1", p_quantity: 2, p_note: "Walk", p_trip_id: "trip-1",
     });
-    mockSupabase.insert.mockImplementation(() => Promise.resolve({ error: null }));
-
-    const result = await reduceFilmCount("film-id-123", 2, "Photo walk");
-
-    expect(result.success).toBe(true);
-    expect(result.newCount).toBe(8);
   });
 
-  it("does not go below zero", async () => {
-    const filmWithCount = { count: 1, is_bulk_film: false, user_id: "user-123" };
-    mockSupabase.single.mockResolvedValue({ data: filmWithCount, error: null });
-    mockSupabase.eq.mockImplementation(() => {
-      const result = { ...mockSupabase };
-      return Object.assign(result, Promise.resolve({ error: null }));
-    });
-    mockSupabase.insert.mockImplementation(() => Promise.resolve({ error: null }));
-
-    const result = await reduceFilmCount("film-id-123", 5, "Used all film");
-
-    expect(result.success).toBe(true);
-    expect(result.newCount).toBe(0);
-  });
-
-  it("reduces spooled_cassettes for bulk films", async () => {
-    const bulkFilm = { count: 10, is_bulk_film: true, spooled_cassettes: 10, user_id: "user-123" };
-    mockSupabase.single.mockResolvedValue({ data: bulkFilm, error: null });
-    mockSupabase.eq.mockImplementation(() => {
-      const result = { ...mockSupabase };
-      return Object.assign(result, Promise.resolve({ error: null }));
-    });
-    mockSupabase.insert.mockImplementation(() => Promise.resolve({ error: null }));
-
-    await reduceFilmCount("film-id-123", 3, "Used cassettes");
-
-    const updateCall = mockSupabase.update.mock.calls[0][0];
-    expect(updateCall.count).toBe(7);
-    expect(updateCall.spooled_cassettes).toBe(7);
-  });
-
-  it("handles zero count gracefully", async () => {
-    const filmWithZero = { count: 0, is_bulk_film: false, user_id: "user-123" };
-    mockSupabase.single.mockResolvedValue({ data: filmWithZero, error: null });
-    mockSupabase.eq.mockImplementation(() => {
-      const result = { ...mockSupabase };
-      return Object.assign(result, Promise.resolve({ error: null }));
-    });
-    mockSupabase.insert.mockImplementation(() => Promise.resolve({ error: null }));
-
-    const result = await reduceFilmCount("film-id-123", 1, "Already empty");
-
-    expect(result.success).toBe(true);
-    expect(result.newCount).toBe(0);
-  });
-
-  it("returns error when film not found", async () => {
-    mockSupabase.single.mockResolvedValue({ data: null, error: { message: "Not found" } });
-
-    const result = await reduceFilmCount("non-existent-id", 1, "Test");
-
-    expect(result.error).toBe("Film not found");
-  });
-
-  it("returns error when update fails", async () => {
-    const filmWithCount = { count: 10, is_bulk_film: false, user_id: "user-123" };
-    mockSupabase.single.mockResolvedValue({ data: filmWithCount, error: null });
-    let eqCallCount = 0;
-    mockSupabase.eq.mockImplementation(() => {
-      eqCallCount++;
-      if (eqCallCount < 4) {
-        return mockSupabase;
-      }
-      return Promise.resolve({ error: { message: "Update failed" } });
-    });
-
-    const result = await reduceFilmCount("film-id-123", 1, "Test");
-
-    expect(result.error).toBe("Update failed");
-  });
-
-  it("returns error when usage logging fails", async () => {
-    const filmWithCount = { count: 10, is_bulk_film: false, user_id: "user-123" };
-    mockSupabase.single.mockResolvedValue({ data: filmWithCount, error: null });
-    mockSupabase.eq.mockImplementation(() => {
-      const result = { ...mockSupabase };
-      return Object.assign(result, Promise.resolve({ error: null }));
-    });
-    mockSupabase.insert.mockImplementation(() => Promise.resolve({ error: { message: "Insert failed" } }));
-
-    const result = await reduceFilmCount("film-id-123", 1, "Test");
-
-    expect(result.error).toContain("Failed to record usage");
-  });
-
-  it("logs usage with correct usage_type", async () => {
-    const filmWithCount = { count: 10, is_bulk_film: false, user_id: "user-123" };
-    mockSupabase.single.mockResolvedValue({ data: filmWithCount, error: null });
-    mockSupabase.eq.mockImplementation(() => {
-      const result = { ...mockSupabase };
-      return Object.assign(result, Promise.resolve({ error: null }));
-    });
-    mockSupabase.insert.mockImplementation(() => Promise.resolve({ error: null }));
-
-    await reduceFilmCount("film-id-123", 2, "Photo session");
-
-    // Check that insert was called with film_usage data
-    expect(mockSupabase.from).toHaveBeenCalledWith("film_usage");
-    const insertCall = mockSupabase.insert.mock.calls[0][0];
-    expect(insertCall.usage_type).toBe("shoot");
-    expect(insertCall.quantity).toBe(2);
-    expect(insertCall.usage_note).toBe("Photo session");
+  it("returns the transaction error without reporting a new count", async () => {
+    mockSupabase.rpc.mockResolvedValueOnce({ error: { message: "Not enough available stock" } });
+    expect(await reduceFilmCount("film-1", 5, "Walk")).toEqual({ error: "Not enough available stock" });
   });
 });
 
@@ -1305,26 +1200,6 @@ describe("Edge Cases", () => {
     const result = await createFilm(minimalFilm);
 
     expect(result.success).toBe(true);
-  });
-
-  it("handles concurrent operations on same film", async () => {
-    const film = { count: 10, is_bulk_film: false, user_id: "user-123" };
-    mockSupabase.single.mockResolvedValue({ data: film, error: null });
-    mockSupabase.eq.mockImplementation(() => {
-      const result = { ...mockSupabase };
-      return Object.assign(result, Promise.resolve({ error: null }));
-    });
-    mockSupabase.insert.mockImplementation(() => Promise.resolve({ error: null }));
-
-    // Simulate two concurrent reduce operations
-    const [result1, result2] = await Promise.all([
-      reduceFilmCount("film-id-123", 3, "First use"),
-      reduceFilmCount("film-id-123", 2, "Second use"),
-    ]);
-
-    // Both should succeed (actual race condition handling depends on DB)
-    expect(result1.success).toBe(true);
-    expect(result2.success).toBe(true);
   });
 
   it("handles special characters in notes", async () => {

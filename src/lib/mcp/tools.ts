@@ -8,6 +8,7 @@ import { createFilmToolHandlers } from "@/lib/mcp/film-tools";
 import { createTripToolHandlers } from "@/lib/mcp/trip-tools";
 import { createGearToolHandlers } from "@/lib/mcp/gear-tools";
 import { createLoadedToolHandlers } from "@/lib/mcp/loaded-tools";
+import { createMcpSupabaseClient } from "@/lib/mcp/supabase";
 import type {
   MCPToolResult,
   ToolHandlersByName,
@@ -429,7 +430,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         },
         status: {
           type: "string",
-          description: "Trip status (upcoming, ongoing, past, completed)",
+          description: "Completing a trip records any reserved rolls not already logged as shot for this trip. Reduce reservations for unused rolls first.",
           enum: ["upcoming", "ongoing", "past", "completed"],
         },
       },
@@ -748,6 +749,10 @@ export function createToolHandlers(
   supabase: SupabaseClient,
   userId: string
 ): ToolHandlersByName {
+  if (!userId?.trim()) {
+    throw new Error("MCP_USER_ID is required for inventory access.");
+  }
+
   const filmHandlers = createFilmToolHandlers(supabase, userId);
   const tripHandlers = createTripToolHandlers(supabase, userId);
   const gearHandlers = createGearToolHandlers(supabase, userId);
@@ -784,5 +789,26 @@ export function createToolHandlers(
     get_loaded_films: loadedHandlers.getLoadedFilms,
     load_film: loadedHandlers.loadFilm,
     unload_film: loadedHandlers.unloadFilm,
+  };
+}
+
+// Both transports can list tools and answer ping without database credentials.
+export function createConfiguredToolRunner() {
+  let handlers: ToolHandlersByName | undefined;
+  return async (name: string, args: unknown) => {
+    if (name === "ping") return ping();
+    if (!TOOL_DEFINITIONS.some((tool) => tool.name === name)) {
+      return errorResult(`Unknown tool: ${name}`);
+    }
+
+    if (!handlers) {
+      try {
+        const { supabase, userId } = createMcpSupabaseClient();
+        handlers = createToolHandlers(supabase, userId);
+      } catch (error) {
+        return errorResult(error instanceof Error ? error.message : String(error));
+      }
+    }
+    return runTool(handlers, name, args);
   };
 }

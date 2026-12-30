@@ -593,24 +593,6 @@ struct InventoryService {
   func completeTrip(_ trip: Trip) async throws {
     let userId = try await supabase.currentUserId()
 
-    let usageRows: [FilmUsage] = try await supabase.client
-      .from("film_usage")
-      .select()
-      .eq("trip_id", value: trip.id.uuidString)
-      .execute()
-      .value
-    let consumedFilmIds = Set(usageRows.map(\.filmId))
-    let reservations = try await listTripFilmReservations(tripId: trip.id)
-
-    for reservation in reservations where !consumedFilmIds.contains(reservation.filmId) {
-      try await reduceFilmCount(
-        filmId: reservation.filmId,
-        quantity: reservation.quantity,
-        usageNote: "Trip: \(trip.title) (completed)",
-        tripId: trip.id
-      )
-    }
-
     try await supabase.client
       .from("trips")
       .update(TripStatusUpdate(status: .completed))
@@ -619,56 +601,15 @@ struct InventoryService {
       .execute()
   }
 
-  private func reduceFilmCount(
-    filmId: UUID,
-    quantity: Int,
-    usageNote: String,
-    tripId: UUID?
-  ) async throws {
-    let userId = try await supabase.currentUserId()
-    let film: FilmCountState = try await supabase.client
-      .from("films")
-      .select("count, is_bulk_film, spooled_cassettes")
-      .eq("id", value: filmId.uuidString)
-      .eq("user_id", value: userId)
-      .single()
-      .execute()
-      .value
-
-    let newCount = max(0, (film.count ?? 0) - quantity)
-    let update = FilmCountUpdate(
-      count: newCount,
-      spooledCassettes: film.isBulkFilm == true
-        ? max(0, (film.spooledCassettes ?? 0) - quantity)
-        : nil
-    )
-
-    try await supabase.client
-      .from("films")
-      .update(update)
-      .eq("id", value: filmId.uuidString)
-      .eq("user_id", value: userId)
-      .execute()
-
-    try await supabase.client
-      .from("film_usage")
-      .insert(NewFilmUsage(
-        filmId: filmId.uuidString,
-        quantity: quantity,
-        usageNote: usageNote,
-        usageType: "shoot",
-        tripId: tripId?.uuidString
-      ))
-      .execute()
-  }
-
   func reduceFilmStock(_ film: Film, quantity: Int, note: String) async throws {
-    try await reduceFilmCount(
+    let userId = try await supabase.currentUserId()
+    let shot = FilmShot(
+      userId: userId,
       filmId: film.id,
       quantity: quantity,
-      usageNote: note.isEmpty ? "Shot from mobile app" : note,
-      tripId: nil
+      note: note.isEmpty ? "Shot from mobile app" : note
     )
+    try await supabase.client.rpc("record_film_shot", params: shot).execute()
   }
 
   func addFilmStock(_ film: Film, quantity: Int, note: String) async throws {
@@ -912,63 +853,16 @@ struct InventoryService {
 
   /// Finish a loaded roll. `shot` consumes stock and logs usage; `unused`
   /// releases the hold and leaves the count alone.
-  ///
-  /// The hold is released before the stock is consumed so a failed stock
-  /// update can be rolled back — the roll is never both released and
-  /// unconsumed.
-  func unloadFilm(
-    _ entry: LoadedFilm,
-    outcome: UnloadOutcome,
-    tripId: UUID?
-  ) async throws {
+  func unloadFilm(_ entry: LoadedFilm, outcome: UnloadOutcome, tripId: UUID?) async throws {
     let userId = try await supabase.currentUserId()
-
-    let active: [LoadedFilm] = try await supabase.client
-      .from("loaded_films")
-      .select()
-      .eq("id", value: entry.id.uuidString)
-      .eq("user_id", value: userId)
-      .is("unloaded_at", value: nil)
-      .limit(1)
-      .execute()
-      .value
-
-    guard active.first != nil else {
-      throw AppError.message("That roll has already been unloaded.")
-    }
-
-    // The `unloaded_at is null` filter stays on the write too, so a roll
-    // unloaded elsewhere in between is not unloaded twice.
-    try await supabase.client
-      .from("loaded_films")
-      .update(LoadedFilmUnloadUpdate(
-        unloadedAt: LoadedFilmDisplay.isoTimestamp(),
-        outcome: outcome.rawValue
-      ))
-      .eq("id", value: entry.id.uuidString)
-      .eq("user_id", value: userId)
-      .is("unloaded_at", value: nil)
-      .execute()
-
-    guard outcome == .shot else { return }
-
-    do {
-      try await reduceFilmCount(
-        filmId: entry.filmId,
-        quantity: 1,
-        usageNote: LoadedFilmDisplay.usageNote(for: entry),
-        tripId: tripId
-      )
-    } catch {
-      try? await supabase.client
-        .from("loaded_films")
-        .update(LoadedFilmUnloadUpdate(unloadedAt: nil, outcome: nil))
-        .eq("id", value: entry.id.uuidString)
-        .eq("user_id", value: userId)
-        .execute()
-
-      throw contextualError("Finishing the roll", error)
-    }
+    let finish = FinishLoadedRoll(
+      userId: userId,
+      loadedId: entry.id,
+      outcome: outcome.rawValue,
+      note: LoadedFilmDisplay.usageNote(for: entry),
+      tripId: outcome == .shot ? tripId : nil
+    )
+    try await supabase.client.rpc("finish_loaded_roll", params: finish).execute()
   }
 
   private func contextualError(_ context: String, _ error: Error) -> Error {

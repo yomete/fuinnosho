@@ -14,24 +14,12 @@ export function createTripToolHandlers(supabase, userId) {
         if (new Date(end_date) < new Date(start_date)) {
             throw new Error("End date must be on or after start date");
         }
-        const trip = userId
-            ? await createTripForUser(supabase, userId, {
-                title,
-                description,
-                start_date,
-                end_date,
-            })
-            : (await supabase
-                .from("trips")
-                .insert({
-                title,
-                description,
-                start_date,
-                end_date,
-                status: "upcoming",
-            })
-                .select()
-                .single()).data;
+        const trip = await createTripForUser(supabase, userId, {
+            title,
+            description,
+            start_date,
+            end_date,
+        });
         return jsonResult({
             success: true,
             message: "Trip created successfully",
@@ -40,22 +28,13 @@ export function createTripToolHandlers(supabase, userId) {
     }
     async function listTrips(args) {
         const { include_past = true, include_films = false } = args;
-        const trips = userId
-            ? await getTripsForUser(supabase, userId)
-            : (await supabase
-                .from("trips")
-                .select("*")
-                .order("start_date", { ascending: false })).data || [];
+        const trips = await getTripsForUser(supabase, userId);
         if (include_films && trips) {
             for (const trip of trips) {
                 const { data: tripFilms, error: filmsError } = await supabase
                     .from("trip_films")
-                    .select(`
-            quantity,
-            films (
-              id, name, brand, iso, format, type
-            )
-          `)
+                    .select("quantity, films!inner(id, name, brand, iso, format, type)")
+                    .eq("films.user_id", userId)
                     .eq("trip_id", trip.id);
                 if (!filmsError) {
                     trip.reserved_films =
@@ -96,9 +75,7 @@ export function createTripToolHandlers(supabase, userId) {
         if (!trip_id) {
             throw new Error("trip_id is required");
         }
-        const trip = userId
-            ? await getTripByIdForUser(supabase, userId, trip_id)
-            : (await supabase.from("trips").select("*").eq("id", trip_id).single()).data;
+        const trip = await getTripByIdForUser(supabase, userId, trip_id);
         if (!trip) {
             throw new Error("Trip not found");
         }
@@ -106,8 +83,9 @@ export function createTripToolHandlers(supabase, userId) {
             .from("trip_films")
             .select(`
         quantity,
-        films (id, name, brand, iso, format, type, count, price)
+        films!inner(id, name, brand, iso, format, type, count, price)
       `)
+            .eq("films.user_id", userId)
             .eq("trip_id", trip_id);
         if (filmsError) {
             throw new Error(`Failed to fetch trip films: ${filmsError.message}`);
@@ -115,8 +93,9 @@ export function createTripToolHandlers(supabase, userId) {
         const { data: tripGear, error: gearError } = await supabase
             .from("trip_gear")
             .select(`
-        gear (id, name, brand, type, model, condition, purchase_price)
+        gear!inner(id, name, brand, type, model, condition, purchase_price)
       `)
+            .eq("gear.user_id", userId)
             .eq("trip_id", trip_id);
         if (gearError) {
             throw new Error(`Failed to fetch trip gear: ${gearError.message}`);
@@ -141,10 +120,11 @@ export function createTripToolHandlers(supabase, userId) {
         });
     }
     async function editTrip(args) {
-        const { trip_id, ...updateData } = args;
+        const { trip_id, title, description, start_date, end_date, status } = args;
         if (!trip_id) {
             throw new Error("trip_id is required");
         }
+        const updateData = { title, description, start_date, end_date, status };
         const cleanedData = Object.fromEntries(Object.entries(updateData).filter(([, value]) => value !== undefined));
         if (Object.keys(cleanedData).length === 0) {
             throw new Error("No fields to update");
@@ -159,6 +139,7 @@ export function createTripToolHandlers(supabase, userId) {
             .from("trips")
             .update(cleanedData)
             .eq("id", trip_id)
+            .eq("user_id", userId)
             .select()
             .single();
         if (error) {
@@ -178,24 +159,11 @@ export function createTripToolHandlers(supabase, userId) {
         if (!trip_id) {
             throw new Error("trip_id is required");
         }
-        const trip = userId
-            ? await getTripByIdForUser(supabase, userId, trip_id)
-            : (await supabase.from("trips").select("title").eq("id", trip_id).single()).data;
+        const trip = await getTripByIdForUser(supabase, userId, trip_id);
         if (!trip) {
             throw new Error("Trip not found");
         }
-        if (userId) {
-            await deleteTripForUser(supabase, userId, trip_id);
-        }
-        else {
-            const { error: deleteError } = await supabase
-                .from("trips")
-                .delete()
-                .eq("id", trip_id);
-            if (deleteError) {
-                throw new Error(`Failed to delete trip: ${deleteError.message}`);
-            }
-        }
+        await deleteTripForUser(supabase, userId, trip_id);
         return jsonResult({
             success: true,
             message: `Trip "${trip.title}" deleted successfully`,
@@ -214,6 +182,7 @@ export function createTripToolHandlers(supabase, userId) {
             .from("trips")
             .select("title")
             .eq("id", trip_id)
+            .eq("user_id", userId)
             .single();
         if (tripError || !trip) {
             throw new Error("Trip not found");
@@ -222,6 +191,7 @@ export function createTripToolHandlers(supabase, userId) {
             .from("films_with_availability")
             .select("name, brand, available_count")
             .eq("id", film_id)
+            .eq("user_id", userId)
             .single();
         if (filmError || !film) {
             throw new Error("Film not found");
@@ -230,51 +200,10 @@ export function createTripToolHandlers(supabase, userId) {
         if (availableCount < quantity) {
             throw new Error(`Not enough available stock. Available: ${availableCount}, Requested: ${quantity}`);
         }
-        const { data: existingReservation } = await supabase
-            .from("trip_films")
-            .select("quantity")
-            .eq("trip_id", trip_id)
-            .eq("film_id", film_id)
-            .single();
-        let result;
-        if (userId) {
-            await addFilmToTripForUser(supabase, userId, trip_id, film_id, quantity);
-            result = existingReservation
-                ? {
-                    action: "updated",
-                    previous_quantity: existingReservation.quantity,
-                }
-                : { action: "created" };
-        }
-        else if (existingReservation) {
-            const newQuantity = existingReservation.quantity + quantity;
-            const { data, error } = await supabase
-                .from("trip_films")
-                .update({ quantity: newQuantity })
-                .eq("trip_id", trip_id)
-                .eq("film_id", film_id)
-                .select()
-                .single();
-            if (error) {
-                throw new Error(`Failed to update film reservation: ${error.message}`);
-            }
-            result = {
-                ...data,
-                action: "updated",
-                previous_quantity: existingReservation.quantity,
-            };
-        }
-        else {
-            const { data, error } = await supabase
-                .from("trip_films")
-                .insert({ trip_id, film_id, quantity })
-                .select()
-                .single();
-            if (error) {
-                throw new Error(`Failed to reserve film: ${error.message}`);
-            }
-            result = { ...data, action: "created" };
-        }
+        const existingReservation = await addFilmToTripForUser(supabase, userId, trip_id, film_id, quantity);
+        const result = existingReservation
+            ? { action: "updated", previous_quantity: existingReservation.quantity }
+            : { action: "created" };
         return jsonResult({
             success: true,
             message: `${quantity} roll(s) of ${film.brand} ${film.name} ${result.action} for trip "${trip.title}"`,
@@ -291,36 +220,9 @@ export function createTripToolHandlers(supabase, userId) {
         if (!trip_id || !film_id) {
             throw new Error("trip_id and film_id are required");
         }
-        const { data: reservation, error: fetchError } = await supabase
-            .from("trip_films")
-            .select(`
-        quantity,
-        trips (title),
-        films (name, brand)
-      `)
-            .eq("trip_id", trip_id)
-            .eq("film_id", film_id)
-            .single();
-        if (fetchError || !reservation) {
-            throw new Error("Film reservation not found for this trip");
-        }
-        const reservationData = reservation;
-        const tripTitle = reservationData.trips?.title || "";
-        const filmName = reservationData.films?.name || "";
-        const filmBrand = reservationData.films?.brand || "";
-        if (userId) {
-            await removeFilmFromTripForUser(supabase, userId, trip_id, film_id);
-        }
-        else {
-            const { error: deleteError } = await supabase
-                .from("trip_films")
-                .delete()
-                .eq("trip_id", trip_id)
-                .eq("film_id", film_id);
-            if (deleteError) {
-                throw new Error(`Failed to remove film reservation: ${deleteError.message}`);
-            }
-        }
+        const reservationData = await removeFilmFromTripForUser(supabase, userId, trip_id, film_id);
+        const tripTitle = reservationData.trips.title;
+        const { name: filmName, brand: filmBrand } = reservationData.films;
         return jsonResult({
             success: true,
             message: `Removed ${reservationData.quantity} roll(s) of ${filmBrand} ${filmName} from trip "${tripTitle}"`,
@@ -339,36 +241,9 @@ export function createTripToolHandlers(supabase, userId) {
         if (quantity < 1) {
             throw new Error("Quantity must be at least 1");
         }
-        const { data: existingReservation, error: fetchError } = await supabase
-            .from("trip_films")
-            .select(`
-        quantity,
-        trips (title),
-        films (name, brand)
-      `)
-            .eq("trip_id", trip_id)
-            .eq("film_id", film_id)
-            .single();
-        if (fetchError || !existingReservation) {
-            throw new Error("Film reservation not found for this trip");
-        }
-        const reservationData = existingReservation;
-        const tripTitle = reservationData.trips?.title || "";
-        const filmName = reservationData.films?.name || "";
-        const filmBrand = reservationData.films?.brand || "";
-        if (userId) {
-            await updateFilmQuantityInTripForUser(supabase, userId, trip_id, film_id, quantity);
-        }
-        else {
-            const { error: updateError } = await supabase
-                .from("trip_films")
-                .update({ quantity })
-                .eq("trip_id", trip_id)
-                .eq("film_id", film_id);
-            if (updateError) {
-                throw new Error(`Failed to update film reservation quantity: ${updateError.message}`);
-            }
-        }
+        const reservationData = await updateFilmQuantityInTripForUser(supabase, userId, trip_id, film_id, quantity);
+        const tripTitle = reservationData.trips.title;
+        const { name: filmName, brand: filmBrand } = reservationData.films;
         return jsonResult({
             success: true,
             message: `Updated reservation for ${filmBrand} ${filmName} in trip "${tripTitle}" from ${reservationData.quantity} to ${quantity} roll(s)`,
@@ -382,13 +257,7 @@ export function createTripToolHandlers(supabase, userId) {
     }
     async function getFilmsWithAvailability(args) {
         const { min_available = 1 } = args;
-        const films = userId
-            ? await getFilmsWithAvailabilityForUser(supabase, userId)
-            : (await supabase
-                .from("films_with_availability")
-                .select("*")
-                .order("brand", { ascending: true })
-                .order("name", { ascending: true })).data || [];
+        const films = await getFilmsWithAvailabilityForUser(supabase, userId);
         const availableFilms = films?.filter((f) => (f.available_count || 0) >= min_available) ||
             [];
         const reservedFilms = films?.filter((f) => (f.reserved_quantity || 0) > 0) || [];

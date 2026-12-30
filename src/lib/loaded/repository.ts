@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { UnloadOutcome } from "@/lib/loaded/types";
 
 const LOADED_SELECT = `
   *,
@@ -27,6 +26,8 @@ export async function listActiveLoadedFilmsByUser(
     .from("loaded_films")
     .select(LOADED_SELECT)
     .eq("user_id", userId)
+    .eq("camera.user_id", userId)
+    .eq("film.user_id", userId)
     .is("unloaded_at", null)
     .order("loaded_at", { ascending: false });
 }
@@ -34,18 +35,16 @@ export async function listActiveLoadedFilmsByUser(
 export async function selectLoadedFilmById(
   supabase: SupabaseClient,
   loadedId: string,
-  userId?: string | null
+  userId: string
 ) {
-  let query = supabase
+  return supabase
     .from("loaded_films")
     .select(LOADED_SELECT)
-    .eq("id", loadedId);
-
-  if (userId) {
-    query = query.eq("user_id", userId);
-  }
-
-  return query.single();
+    .eq("id", loadedId)
+    .eq("user_id", userId)
+    .eq("camera.user_id", userId)
+    .eq("film.user_id", userId)
+    .single();
 }
 
 export async function selectActiveLoadForCamera(
@@ -67,38 +66,6 @@ export async function insertLoadedFilm(
   data: LoadedFilmInsert
 ) {
   return supabase.from("loaded_films").insert(data).select(LOADED_SELECT).single();
-}
-
-export async function markLoadedFilmUnloaded(
-  supabase: SupabaseClient,
-  loadedId: string,
-  userId: string,
-  outcome: UnloadOutcome
-) {
-  return supabase
-    .from("loaded_films")
-    .update({
-      unloaded_at: new Date().toISOString(),
-      outcome,
-    })
-    .eq("id", loadedId)
-    .eq("user_id", userId)
-    .is("unloaded_at", null)
-    .select("id")
-    .maybeSingle();
-}
-
-/** Undo an unload that could not be completed (stock update failed). */
-export async function revertLoadedFilmUnload(
-  supabase: SupabaseClient,
-  loadedId: string,
-  userId: string
-) {
-  return supabase
-    .from("loaded_films")
-    .update({ unloaded_at: null, outcome: null })
-    .eq("id", loadedId)
-    .eq("user_id", userId);
 }
 
 export async function listCamerasByUser(

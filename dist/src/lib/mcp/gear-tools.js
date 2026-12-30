@@ -11,33 +11,17 @@ export function createGearToolHandlers(supabase, userId) {
         if (!name || !brand || !type || !condition) {
             throw new Error("Missing required fields: name, brand, type, condition");
         }
-        const gear = userId
-            ? await createGearForUser(supabase, userId, {
-                name,
-                brand,
-                type: type,
-                model,
-                serial_number,
-                purchase_date,
-                purchase_price,
-                condition: condition,
-                notes,
-            })
-            : (await supabase
-                .from("gear")
-                .insert({
-                name,
-                brand,
-                type,
-                model,
-                serial_number,
-                purchase_date,
-                purchase_price,
-                condition,
-                notes,
-            })
-                .select()
-                .single()).data;
+        const gear = await createGearForUser(supabase, userId, {
+            name,
+            brand,
+            type: type,
+            model,
+            serial_number,
+            purchase_date,
+            purchase_price,
+            condition: condition,
+            notes,
+        });
         return jsonResult({
             success: true,
             message: "Gear created successfully",
@@ -46,22 +30,13 @@ export function createGearToolHandlers(supabase, userId) {
     }
     async function listGear(args) {
         const { type, brand, condition, include_trip_reservations = false } = args;
-        const gear = userId
-            ? await getGearForUser(supabase, userId, { type, brand, condition })
-            : (await supabase
-                .from("gear")
-                .select("*")
-                .order("type", { ascending: true })
-                .order("brand", { ascending: true })
-                .order("name", { ascending: true })).data || [];
+        const gear = await getGearForUser(supabase, userId, { type, brand, condition });
         if (include_trip_reservations && gear && gear.length > 0) {
             // One query for every gear item instead of one round trip per item.
             const { data: reservations, error: reservationsError } = await supabase
                 .from("trip_gear")
-                .select(`
-          gear_id,
-          trips (id, title, start_date, end_date)
-        `)
+                .select("gear_id, trips!inner(id, title, start_date, end_date)")
+                .eq("trips.user_id", userId)
                 .in("gear_id", gear.map((item) => item.id));
             if (reservationsError) {
                 throw new Error(`Failed to fetch gear reservations: ${reservationsError.message}`);
@@ -93,21 +68,32 @@ export function createGearToolHandlers(supabase, userId) {
         });
     }
     async function editGear(args) {
-        const { gear_id, ...updateData } = args;
+        const { gear_id } = args;
         if (!gear_id) {
             throw new Error("gear_id is required");
         }
+        const updateData = {
+            name: args.name,
+            brand: args.brand,
+            type: args.type,
+            model: args.model,
+            serial_number: args.serial_number,
+            purchase_date: args.purchase_date,
+            purchase_price: args.purchase_price,
+            condition: args.condition,
+            notes: args.notes,
+        };
         const cleanedData = Object.fromEntries(Object.entries(updateData).filter(([, value]) => value !== undefined));
         if (Object.keys(cleanedData).length === 0) {
             throw new Error("No fields to update");
         }
-        let updateQuery = supabase
+        const { data: gear, error } = await supabase
             .from("gear")
             .update(cleanedData)
-            .eq("id", gear_id);
-        if (userId)
-            updateQuery = updateQuery.eq("user_id", userId);
-        const { data: gear, error } = await updateQuery.select().single();
+            .eq("id", gear_id)
+            .eq("user_id", userId)
+            .select()
+            .single();
         if (error) {
             throw new Error(`Failed to update gear: ${error.message}`);
         }
@@ -125,28 +111,11 @@ export function createGearToolHandlers(supabase, userId) {
         if (!gear_id) {
             throw new Error("gear_id is required");
         }
-        const gear = userId
-            ? await getGearSummaryForUser(supabase, userId, gear_id)
-            : (await supabase
-                .from("gear")
-                .select("name, brand, type")
-                .eq("id", gear_id)
-                .single()).data;
+        const gear = await getGearSummaryForUser(supabase, userId, gear_id);
         if (!gear) {
             throw new Error("Gear not found");
         }
-        if (userId) {
-            await deleteGearForUser(supabase, userId, gear_id);
-        }
-        else {
-            const { error: deleteError } = await supabase
-                .from("gear")
-                .delete()
-                .eq("id", gear_id);
-            if (deleteError) {
-                throw new Error(`Failed to delete gear: ${deleteError.message}`);
-            }
-        }
+        await deleteGearForUser(supabase, userId, gear_id);
         return jsonResult({
             success: true,
             message: `Gear "${gear.brand} ${gear.name}" (${gear.type}) deleted successfully`,
@@ -160,9 +129,7 @@ export function createGearToolHandlers(supabase, userId) {
     }
     async function getGearStats(args) {
         const { group_by = "type" } = args;
-        const { gear, stats } = userId
-            ? await getGearStatsForUser(supabase, userId, group_by)
-            : { gear: [], stats: {} };
+        const { gear, stats } = await getGearStatsForUser(supabase, userId, group_by);
         const totalValue = gear?.reduce((sum, item) => sum + (item.purchase_price || 0), 0) || 0;
         const totalGear = gear?.length || 0;
         return jsonResult({
@@ -181,29 +148,15 @@ export function createGearToolHandlers(supabase, userId) {
         if (!trip_id || !gear_id) {
             throw new Error("trip_id and gear_id are required");
         }
-        const trip = userId
-            ? await getTripByIdForUser(supabase, userId, trip_id)
-            : (await supabase.from("trips").select("title").eq("id", trip_id).single()).data;
-        const gear = userId
-            ? await getGearSummaryForUser(supabase, userId, gear_id)
-            : (await supabase
-                .from("gear")
-                .select("name, brand, type")
-                .eq("id", gear_id)
-                .single()).data;
+        const trip = await getTripByIdForUser(supabase, userId, trip_id);
+        const gear = await getGearSummaryForUser(supabase, userId, gear_id);
         if (!trip) {
             throw new Error("Trip not found");
         }
         if (!gear) {
             throw new Error("Gear not found");
         }
-        const reservation = userId
-            ? await reserveGearForTripForUser(supabase, userId, trip_id, gear_id)
-            : (await supabase
-                .from("trip_gear")
-                .insert({ trip_id, gear_id })
-                .select()
-                .single()).data;
+        const reservation = await reserveGearForTripForUser(supabase, userId, trip_id, gear_id);
         return jsonResult({
             success: true,
             message: `${gear.brand} ${gear.name} (${gear.type}) reserved for trip "${trip.title}"`,
@@ -222,34 +175,20 @@ export function createGearToolHandlers(supabase, userId) {
         }
         const { data: reservation, error: fetchError } = await supabase
             .from("trip_gear")
-            .select(`
-        trips (title),
-        gear (name, brand, type)
-      `)
+            .select("trips!inner(title), gear!inner(name, brand, type)")
+            .eq("trips.user_id", userId)
+            .eq("gear.user_id", userId)
             .eq("trip_id", trip_id)
             .eq("gear_id", gear_id)
             .single();
         if (fetchError || !reservation) {
             throw new Error("Gear reservation not found for this trip");
         }
-        const reservationData = reservation;
-        const tripTitle = reservationData.trips?.title || "";
-        const gearName = reservationData.gear?.name || "";
-        const gearBrand = reservationData.gear?.brand || "";
-        const gearType = reservationData.gear?.type || "";
-        if (userId) {
-            await removeGearReservationForUser(supabase, userId, trip_id, gear_id);
-        }
-        else {
-            const { error: deleteError } = await supabase
-                .from("trip_gear")
-                .delete()
-                .eq("trip_id", trip_id)
-                .eq("gear_id", gear_id);
-            if (deleteError) {
-                throw new Error(`Failed to remove gear reservation: ${deleteError.message}`);
-            }
-        }
+        const tripTitle = reservation.trips?.title || "";
+        const gearName = reservation.gear?.name || "";
+        const gearBrand = reservation.gear?.brand || "";
+        const gearType = reservation.gear?.type || "";
+        await removeGearReservationForUser(supabase, userId, trip_id, gear_id);
         return jsonResult({
             success: true,
             message: `Removed ${gearBrand} ${gearName} (${gearType}) from trip "${tripTitle}"`,

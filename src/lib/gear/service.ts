@@ -45,8 +45,19 @@ function getTripReservationEntry(reservation: TripReservationSummary) {
     : reservation.trips;
 }
 
-function normalizeGearInput(data: GearSchema) {
+async function normalizeGearInput(
+  supabase: SupabaseClient,
+  userId: string,
+  data: GearSchema
+) {
   const validatedData = gearSchema.parse(data);
+
+  if (validatedData.camera_id) {
+    const camera = await ensureGearOwned(supabase, validatedData.camera_id, userId);
+    if (camera.type !== "camera") {
+      throw new Error("Camera not found");
+    }
+  }
 
   return {
     ...validatedData,
@@ -111,7 +122,7 @@ export async function createGearForUser(
   userId: string,
   data: GearSchema
 ) {
-  const gearData = normalizeGearInput(data);
+  const gearData = await normalizeGearInput(supabase, userId, data);
   const { data: gear, error } = await insertGear(supabase, {
     ...gearData,
     user_id: userId,
@@ -130,7 +141,7 @@ export async function updateGearForUser(
   gearId: string,
   data: GearSchema
 ) {
-  const gearData = normalizeGearInput(data);
+  const gearData = await normalizeGearInput(supabase, userId, data);
   const { error } = await updateGearById(supabase, gearId, gearData, userId);
 
   if (error) {
@@ -157,7 +168,11 @@ export async function deleteGearForUser(
 ) {
   await ensureGearOwned(supabase, gearId, userId);
 
-  const { data: reservations } = await selectGearReservations(supabase, gearId);
+  const { data: reservations, error: reservationError } =
+    await selectGearReservations(supabase, gearId, userId);
+  if (reservationError) {
+    throw reservationError;
+  }
   const upcomingReservations =
     ((reservations || []) as unknown as TripReservationSummary[]).filter(
       (reservation) => {
@@ -269,7 +284,7 @@ export async function getGearForTripForUser(
 
   await ensureTripOwned(supabase, tripId, userId);
 
-  const { data, error } = await selectGearForTrip(supabase, tripId);
+  const { data, error } = await selectGearForTrip(supabase, tripId, userId);
 
   if (error) {
     throw error;

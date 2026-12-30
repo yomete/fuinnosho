@@ -124,32 +124,17 @@ export async function permanentlyDeleteFilmForUser(supabase, userId, filmId) {
     }
 }
 export async function reduceFilmCountForUser(supabase, userId, filmId, quantity, usageNote, tripId) {
-    const { data: film, error: filmError } = await selectFilmCountState(supabase, filmId, userId);
-    if (filmError || !film) {
-        return { error: "Film not found" };
-    }
-    const currentCount = film.count || 0;
-    const newCount = Math.max(0, currentCount - quantity);
-    const updateData = film.is_bulk_film
-        ? {
-            count: newCount,
-            spooled_cassettes: Math.max(0, (film.spooled_cassettes || 0) - quantity),
-        }
-        : { count: newCount };
-    const { error: updateError } = await updateFilmById(supabase, filmId, updateData, userId);
-    if (updateError) {
-        return { error: updateError.message };
-    }
-    const { error: usageError } = await insertFilmUsage(supabase, {
-        film_id: filmId,
-        quantity,
-        usage_note: usageNote,
-        usage_type: "shoot",
-        ...(tripId ? { trip_id: tripId } : {}),
+    if (!userId)
+        return { error: "User not authenticated" };
+    const { data: newCount, error } = await supabase.rpc("record_film_shot", {
+        p_user_id: userId,
+        p_film_id: filmId,
+        p_quantity: quantity,
+        p_note: usageNote,
+        p_trip_id: tripId ?? null,
     });
-    if (usageError) {
-        return { error: `Failed to record usage: ${usageError.message}` };
-    }
+    if (error)
+        return { error: error.message };
     return { success: true, newCount };
 }
 export async function spoolBulkFilmForUser(supabase, userId, filmId, exposuresToSpool, cassettesCreated, spoolNote) {

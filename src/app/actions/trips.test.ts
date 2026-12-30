@@ -10,11 +10,6 @@ vi.mock('next/cache', () => ({
   revalidatePath: vi.fn(),
 }))
 
-// Mock the reduceFilmCount function
-vi.mock('./films', () => ({
-  reduceFilmCount: vi.fn(),
-}))
-
 vi.mock('@/lib/auth', () => ({
   getEffectiveUser: vi.fn(),
   getDataClient: vi.fn(),
@@ -72,7 +67,6 @@ import {
   getAvailableGear,
   consumePastTripFilms,
 } from './trips'
-import { reduceFilmCount } from './films'
 import { getEffectiveUser, getDataClient } from '@/lib/auth'
 
 const mockedGetEffectiveUser = vi.mocked(getEffectiveUser)
@@ -520,7 +514,6 @@ describe('Trip Actions', () => {
       })
       ;(mockSupabase.single as ReturnType<typeof vi.fn>)
         .mockResolvedValueOnce({ data: { id: 'trip-123' }, error: null })
-        .mockResolvedValueOnce({ data: null, error: null })
       ;(mockSupabase.insert as ReturnType<typeof vi.fn>).mockResolvedValue({ error: null })
 
       const result = await addFilmToTrip('trip-123', 'film-456', 3)
@@ -541,17 +534,7 @@ describe('Trip Actions', () => {
       })
       ;(mockSupabase.single as ReturnType<typeof vi.fn>)
         .mockResolvedValueOnce({ data: { id: 'trip-123' }, error: null })
-        .mockResolvedValueOnce({ data: existingTripFilm, error: null })
-      let eqCount = 0
-      // 2 eq calls for the trip ownership check, 2 for the availability check,
-      // 2 for the existing reservation lookup, then the update chain.
-      ;(mockSupabase.eq as ReturnType<typeof vi.fn>).mockImplementation(() => {
-        eqCount++
-        if (eqCount >= 8) {
-          return Promise.resolve({ error: null })
-        }
-        return mockSupabase
-      })
+      mockSupabase.maybeSingle.mockResolvedValueOnce({ data: existingTripFilm, error: null })
 
       const result = await addFilmToTrip('trip-123', 'film-456', 3)
 
@@ -566,7 +549,6 @@ describe('Trip Actions', () => {
       })
       ;(mockSupabase.single as ReturnType<typeof vi.fn>)
         .mockResolvedValueOnce({ data: { id: 'trip-123' }, error: null })
-        .mockResolvedValueOnce({ data: null, error: null })
       ;(mockSupabase.insert as ReturnType<typeof vi.fn>).mockResolvedValue({ error: null })
 
       const result = await addFilmToTrip('trip-123', 'film-456')
@@ -581,7 +563,6 @@ describe('Trip Actions', () => {
       })
       ;(mockSupabase.single as ReturnType<typeof vi.fn>)
         .mockResolvedValueOnce({ data: { id: 'trip-123' }, error: null })
-        .mockResolvedValueOnce({ data: null, error: null })
       ;(mockSupabase.insert as ReturnType<typeof vi.fn>).mockResolvedValue({
         error: { message: 'Insert failed' },
       })
@@ -643,18 +624,7 @@ describe('Trip Actions', () => {
 
   describe('updateFilmQuantityInTrip', () => {
     it('should update film quantity', async () => {
-      ;(mockSupabase.single as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        data: { id: 'trip-123' },
-        error: null,
-      })
-      let eqCount = 0
-      ;(mockSupabase.eq as ReturnType<typeof vi.fn>).mockImplementation(() => {
-        eqCount++
-        if (eqCount >= 4) {
-          return Promise.resolve({ error: null })
-        }
-        return mockSupabase
-      })
+      mockSupabase.maybeSingle.mockResolvedValueOnce({ data: { quantity: 1 }, error: null })
 
       const result = await updateFilmQuantityInTrip('trip-123', 'film-456', 5)
 
@@ -679,18 +649,7 @@ describe('Trip Actions', () => {
 
   describe('removeFilmFromTrip', () => {
     it('should remove film from trip', async () => {
-      ;(mockSupabase.single as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        data: { id: 'trip-123' },
-        error: null,
-      })
-      let eqCount = 0
-      ;(mockSupabase.eq as ReturnType<typeof vi.fn>).mockImplementation(() => {
-        eqCount++
-        if (eqCount >= 4) {
-          return Promise.resolve({ error: null })
-        }
-        return mockSupabase
-      })
+      mockSupabase.maybeSingle.mockResolvedValueOnce({ data: { quantity: 1 }, error: null })
 
       const result = await removeFilmFromTrip('trip-123', 'film-456')
 
@@ -700,17 +659,9 @@ describe('Trip Actions', () => {
     })
 
     it('should handle removal errors', async () => {
-      ;(mockSupabase.single as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        data: { id: 'trip-123' },
-        error: null,
-      })
-      let eqCount = 0
-      ;(mockSupabase.eq as ReturnType<typeof vi.fn>).mockImplementation(() => {
-        eqCount++
-        if (eqCount >= 4) {
-          return Promise.resolve({ error: { message: 'Delete failed' } })
-        }
-        return mockSupabase
+      mockSupabase.maybeSingle.mockResolvedValueOnce({ data: { quantity: 1 }, error: null })
+      mockSupabase.delete.mockReturnValueOnce({
+        eq: () => ({ eq: async () => ({ error: { message: "Delete failed" } }) }),
       })
 
       const result = await removeFilmFromTrip('trip-123', 'film-456')
@@ -721,10 +672,6 @@ describe('Trip Actions', () => {
   })
 
   describe('updateTripStatus', () => {
-    beforeEach(() => {
-      vi.mocked(reduceFilmCount).mockReset()
-    })
-
     it('should update trip status to upcoming', async () => {
       let eqCount = 0
       ;(mockSupabase.eq as ReturnType<typeof vi.fn>).mockImplementation(() => {
@@ -757,233 +704,13 @@ describe('Trip Actions', () => {
       expect(mockSupabase.update).toHaveBeenCalledWith({ status: 'past' })
     })
 
-    it('should consume films when marking as completed', async () => {
-      // Override from to handle different tables
-      ;(mockSupabase.from as ReturnType<typeof vi.fn>).mockImplementation((table: string) => {
-        if (table === 'trips') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  single: vi.fn().mockResolvedValue({
-                    data: { title: 'Test Trip' },
-                    error: null,
-                  }),
-                }),
-              }),
-            }),
-            update: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ error: null }),
-              }),
-            }),
-          }
-        }
-        if (table === 'trip_films') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({
-                data: [
-                  { film_id: 'film-1', quantity: 2 },
-                  { film_id: 'film-2', quantity: 3 },
-                ],
-                error: null,
-              }),
-            }),
-          }
-        }
-        if (table === 'film_usage') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
-            }),
-          }
-        }
-        return mockSupabase
+    it('reports a rejected completion without claiming the trip is complete', async () => {
+      mockSupabase.eq.mockReturnValueOnce(mockSupabase).mockResolvedValueOnce({
+        error: { message: 'Not enough stock' },
       })
-
-      vi.mocked(reduceFilmCount).mockResolvedValue({ success: true, newCount: 0 })
-
-      const result = await updateTripStatus('trip-123', 'completed')
-
-      expect(result.success).toBe(true)
-      expect(vi.mocked(reduceFilmCount)).toHaveBeenCalledWith(
-        'film-1',
-        2,
-        'Trip: Test Trip (completed)',
-        'trip-123'
-      )
-      expect(vi.mocked(reduceFilmCount)).toHaveBeenCalledWith(
-        'film-2',
-        3,
-        'Trip: Test Trip (completed)',
-        'trip-123'
-      )
-    })
-
-    it('should fail if film consumption fails when completing trip', async () => {
-      ;(mockSupabase.from as ReturnType<typeof vi.fn>).mockImplementation((table: string) => {
-        if (table === 'trips') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  single: vi.fn().mockResolvedValue({
-                    data: { title: 'Test Trip' },
-                    error: null,
-                  }),
-                }),
-              }),
-            }),
-            update: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ error: null }),
-              }),
-            }),
-          }
-        }
-        if (table === 'trip_films') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({
-                data: [{ film_id: 'film-1', quantity: 2 }],
-                error: null,
-              }),
-            }),
-          }
-        }
-        if (table === 'film_usage') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
-            }),
-          }
-        }
-        return mockSupabase
+      expect(await updateTripStatus('trip-123', 'completed')).toEqual({
+        success: false, error: 'Not enough stock',
       })
-
-      vi.mocked(reduceFilmCount).mockResolvedValue({
-        error: 'Film not found'
-      })
-
-      const result = await updateTripStatus('trip-123', 'completed')
-
-      expect(result.success).toBe(false)
-      expect(result.error).toContain('Failed to consume films')
-    })
-  })
-
-  describe('consumeTripFilms (via updateTripStatus)', () => {
-    beforeEach(() => {
-      vi.mocked(reduceFilmCount).mockReset()
-    })
-
-    it('should skip films that have already been consumed', async () => {
-      ;(mockSupabase.from as ReturnType<typeof vi.fn>).mockImplementation((table: string) => {
-        if (table === 'trips') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  single: vi.fn().mockResolvedValue({
-                    data: { title: 'Test Trip' },
-                    error: null,
-                  }),
-                }),
-              }),
-            }),
-            update: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ error: null }),
-              }),
-            }),
-          }
-        }
-        if (table === 'trip_films') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({
-                data: [
-                  { film_id: 'film-1', quantity: 2 },
-                  { film_id: 'film-2', quantity: 3 },
-                ],
-                error: null,
-              }),
-            }),
-          }
-        }
-        if (table === 'film_usage') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({
-                // film-1 has already been consumed for this trip
-                data: [{ film_id: 'film-1' }],
-                error: null,
-              }),
-            }),
-          }
-        }
-        return mockSupabase
-      })
-
-      vi.mocked(reduceFilmCount).mockResolvedValue({ success: true, newCount: 0 })
-
-      const result = await updateTripStatus('trip-123', 'completed')
-
-      expect(result.success).toBe(true)
-      // film-1 should be skipped since it's already consumed
-      expect(vi.mocked(reduceFilmCount)).not.toHaveBeenCalledWith(
-        'film-1',
-        expect.any(Number),
-        expect.any(String)
-      )
-      // film-2 should still be consumed
-      expect(vi.mocked(reduceFilmCount)).toHaveBeenCalledWith(
-        'film-2',
-        3,
-        'Trip: Test Trip (completed)',
-        'trip-123'
-      )
-    })
-
-    it('should handle trips with no films gracefully', async () => {
-      ;(mockSupabase.from as ReturnType<typeof vi.fn>).mockImplementation((table: string) => {
-        if (table === 'trips') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  single: vi.fn().mockResolvedValue({
-                    data: { title: 'Empty Trip' },
-                    error: null,
-                  }),
-                }),
-              }),
-            }),
-            update: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ error: null }),
-              }),
-            }),
-          }
-        }
-        if (table === 'trip_films') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({
-                data: [], // No films
-                error: null,
-              }),
-            }),
-          }
-        }
-        return mockSupabase
-      })
-
-      const result = await updateTripStatus('trip-123', 'completed')
-
-      expect(result.success).toBe(true)
-      expect(vi.mocked(reduceFilmCount)).not.toHaveBeenCalled()
     })
   })
 
@@ -1026,7 +753,7 @@ describe('Trip Actions', () => {
         if (table === 'trip_films') {
           return {
             select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({ data: mockTripFilms, error: null }),
+              eq: () => ({ eq: async () => ({ data: mockTripFilms, error: null }) }),
             }),
           }
         }
@@ -1190,7 +917,9 @@ describe('Trip Actions', () => {
           if (table === 'trip_gear') {
             return {
               select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ data: mockTripGear, error: null }),
+                eq: vi.fn().mockReturnValue({
+                  eq: vi.fn().mockResolvedValue({ data: mockTripGear, error: null }),
+                }),
               }),
             }
           }
@@ -1232,76 +961,14 @@ describe('Trip Actions', () => {
   })
 
   describe('consumePastTripFilms', () => {
-    beforeEach(() => {
-      vi.mocked(reduceFilmCount).mockReset()
-    })
-
-    it('should process past trips and consume their films', async () => {
-      const pastTrips = [
-        { id: 'trip-1', title: 'Past Trip 1', end_date: '2023-01-01' },
-        { id: 'trip-2', title: 'Past Trip 2', end_date: '2023-06-01' },
-      ]
-      let tripsSelectCount = 0
-
-      ;(mockSupabase.from as ReturnType<typeof vi.fn>).mockImplementation((table: string) => {
-        if (table === 'trips') {
-          tripsSelectCount++
-          if (tripsSelectCount === 1) {
-            return {
-              select: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  neq: vi.fn().mockReturnValue({
-                    lt: vi.fn().mockResolvedValue({ data: pastTrips, error: null }),
-                  }),
-                }),
-              }),
-              update: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ error: null }),
-              }),
-            }
-          }
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  single: vi.fn().mockResolvedValue({
-                    data: { title: 'Past Trip' },
-                    error: null,
-                  }),
-                }),
-              }),
-            }),
-            update: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({ error: null }),
-            }),
-          }
-        }
-        if (table === 'trip_films') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({
-                data: [{ film_id: 'film-1', quantity: 2 }],
-                error: null,
-              }),
-            }),
-          }
-        }
-        if (table === 'film_usage') {
-          return {
-            select: vi.fn().mockReturnValue({
-              eq: vi.fn().mockResolvedValue({ data: [], error: null }),
-            }),
-          }
-        }
-        return mockSupabase
+    it('counts only trips whose stock changes committed', async () => {
+      mockSupabase.lt.mockResolvedValueOnce({ data: [{ id: 'one' }, { id: 'two' }] })
+      mockSupabase.update.mockReturnValueOnce(mockSupabase).mockReturnValueOnce({
+        eq: () => ({ eq: async () => ({ error: { message: 'Not enough stock' } }) }),
       })
-
-      vi.mocked(reduceFilmCount).mockResolvedValue({ success: true, newCount: 0 })
-
       const result = await consumePastTripFilms()
 
-      expect(result.success).toBe(true)
-      expect(result.consumed).toBe(2) // 2 trips processed
+      expect(result).toEqual({ success: false, consumed: 1, error: 'Not enough stock' })
     })
 
     it('should return 0 consumed when no past trips exist', async () => {

@@ -1,6 +1,6 @@
-import { insertLoadedFilm, listActiveLoadedFilmsByUser, listCamerasByUser, listShotAtIsoHistoryByUser, markLoadedFilmUnloaded, revertLoadedFilmUnload, selectActiveLoadForCamera, selectCameraById, selectLoadedFilmById, } from "./repository.js";
+import { unloadFilmSchema } from "./schema.js";
+import { insertLoadedFilm, listActiveLoadedFilmsByUser, listCamerasByUser, listShotAtIsoHistoryByUser, selectActiveLoadForCamera, selectCameraById, selectLoadedFilmById, } from "./repository.js";
 import { listFilmsWithAvailabilityByUser } from "../trips/repository.js";
-import { reduceFilmCountForUser } from "../films/service.js";
 export async function getLoadedFilmsForUser(supabase, userId) {
     const { data, error } = await listActiveLoadedFilmsByUser(supabase, userId);
     if (error) {
@@ -117,26 +117,15 @@ export async function unloadFilmForUser(supabase, userId, loadedId, data) {
     if (loadedEntry.unloaded_at) {
         throw new Error("That roll has already been unloaded");
     }
-    // Release the hold first, then consume stock. Doing it in this order means a
-    // failed stock update can be rolled back to the loaded state, so the roll is
-    // never both released and unconsumed.
-    const { data: unloaded, error: unloadError } = await markLoadedFilmUnloaded(supabase, loadedId, userId, data.outcome);
-    if (unloadError) {
-        throw unloadError;
-    }
-    if (!unloaded) {
-        throw new Error("That roll has already been unloaded");
-    }
-    if (data.outcome === "shot") {
-        const result = await reduceFilmCountForUser(supabase, userId, loadedEntry.film_id, 1, buildUsageNote(loadedEntry), data.trip_id);
-        if (result?.error) {
-            await revertLoadedFilmUnload(supabase, loadedId, userId);
-            throw new Error(result.error);
-        }
-    }
-    return {
-        ...loadedEntry,
-        unloaded_at: new Date().toISOString(),
-        outcome: data.outcome,
-    };
+    const { outcome, trip_id } = unloadFilmSchema.parse(data);
+    const { data: unloadedAt, error } = await supabase.rpc("finish_loaded_roll", {
+        p_user_id: userId,
+        p_loaded_id: loadedId,
+        p_outcome: outcome,
+        p_note: buildUsageNote(loadedEntry),
+        p_trip_id: outcome === "shot" ? trip_id ?? null : null,
+    });
+    if (error)
+        throw new Error(error.message);
+    return { ...loadedEntry, unloaded_at: unloadedAt, outcome };
 }

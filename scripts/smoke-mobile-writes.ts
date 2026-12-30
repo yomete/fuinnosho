@@ -299,7 +299,7 @@ async function main() {
 
     const { error: reserveFilmAgainError } = await supabase
       .from("trip_films")
-      .insert({ trip_id: tripId, film_id: filmId, quantity: 1 });
+      .insert({ trip_id: tripId, film_id: filmId, quantity: 2 });
     if (reserveFilmAgainError) throw reserveFilmAgainError;
 
     const { error: reserveGearError } = await supabase
@@ -364,56 +364,38 @@ async function main() {
       fail("mobile trips list did not include created trip");
     }
 
-    const { data: reservations, error: reservationsError } = await supabase
-      .from("trip_films")
-      .select("id, film_id, quantity")
-      .eq("trip_id", tripId)
-      .returns<TripFilmRow[]>();
-    if (reservationsError) throw reservationsError;
+    const { data: load, error: loadError } = await supabase
+      .from("loaded_films")
+      .insert({ user_id: userId, camera_id: gearId, film_id: filmId })
+      .select("id").single();
+    if (loadError) throw loadError;
 
-    for (const reservation of reservations) {
-      const { data: filmState, error: filmStateError } = await supabase
-        .from("films")
-        .select("id, count, is_bulk_film, spooled_cassettes")
-        .eq("id", reservation.film_id)
-        .eq("user_id", userId)
-        .single<FilmRow>();
-      if (filmStateError) throw filmStateError;
+    const { error: overbook } = await supabase.from("trip_films")
+      .update({ quantity: 3 }).eq("trip_id", tripId).eq("film_id", filmId);
+    if (!overbook?.message.includes("Not enough available stock")) fail("expected a hold conflict");
 
-      const nextCount = Math.max(0, (filmState.count ?? 0) - reservation.quantity);
-      const filmUpdate: { count: number; spooled_cassettes?: number } = {
-        count: nextCount,
-      };
-      if (filmState.is_bulk_film === true) {
-        filmUpdate.spooled_cassettes = Math.max(
-          0,
-          (filmState.spooled_cassettes ?? 0) - reservation.quantity
-        );
-      }
+    const finish = (trip: string) => supabase.rpc("finish_loaded_roll", {
+      p_user_id: userId, p_loaded_id: load.id, p_outcome: "shot",
+      p_note: "mobile smoke", p_trip_id: trip,
+    });
+    const rejected = await finish(randomUUID());
+    if (!rejected.error?.message.includes("Trip not found")) fail("expected a missing trip error");
+    const { data: afterFailure, error: readError } = await supabase
+      .from("films_with_availability").select("count, loaded_quantity").eq("id", filmId).single();
+    if (readError) throw readError;
+    assertEqual(afterFailure.count, 3, "failed unload preserved stock");
+    assertEqual(afterFailure.loaded_quantity, 1, "failed unload kept the camera loaded");
 
-      const { error: reduceFilmError } = await supabase
-        .from("films")
-        .update(filmUpdate)
-        .eq("id", reservation.film_id)
-        .eq("user_id", userId);
-      if (reduceFilmError) throw reduceFilmError;
+    const shot = await finish(tripId);
+    if (shot.error) throw shot.error;
+    const repeated = await finish(tripId);
+    if (!repeated.error?.message.includes("already been unloaded")) fail("duplicate unload succeeded");
 
-      const { error: usageError } = await supabase.from("film_usage").insert({
-        film_id: reservation.film_id,
-        quantity: reservation.quantity,
-        usage_note: `Trip: ${tripTitle} (completed)`,
-        usage_type: "shoot",
-        trip_id: tripId,
-      });
-      if (usageError) throw usageError;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { error } = await supabase.from("trips").update({ status: "completed" })
+        .eq("id", tripId).eq("user_id", userId);
+      if (error) throw error;
     }
-
-    const { error: completeTripError } = await supabase
-      .from("trips")
-      .update({ status: "completed" })
-      .eq("id", tripId)
-      .eq("user_id", userId);
-    if (completeTripError) throw completeTripError;
 
     const { data: completedTrip, error: completedTripError } = await supabase
       .from("trips")
@@ -431,7 +413,12 @@ async function main() {
       .eq("user_id", userId)
       .single<{ count: number }>();
     if (completedFilmError) throw completedFilmError;
-    assertEqual(completedFilm.count, 2, "film stock reflected trip completion");
+    assertEqual(completedFilm.count, 1, "completion deducted only the outstanding roll");
+    const { data: shots, error: shotsError } = await supabase.from("film_usage")
+      .select("quantity").eq("film_id", filmId).eq("trip_id", tripId).eq("usage_type", "shoot");
+    if (shotsError) throw shotsError;
+    assertEqual(shots.length, 2, "one unloaded roll and one outstanding roll");
+    assertEqual(shots.reduce((sum, shot) => sum + shot.quantity, 0), 2, "logged exactly two rolls");
 
     const { error: softDeleteFilmError } = await supabase
       .from("films")

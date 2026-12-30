@@ -820,10 +820,7 @@ describe("getGearForTrip", () => {
     expect(result.success).toBe(true);
     expect(result.gear).toEqual(mockTripGearWithDetails);
     expect(mockChain.from).toHaveBeenCalledWith("trip_gear");
-    expect(mockChain.select).toHaveBeenCalledWith(`
-        *,
-        gear (*)
-      `);
+    expect(mockChain.eq).toHaveBeenCalledWith("gear.user_id", mockUser.id);
     expect(mockChain.eq).toHaveBeenCalledWith("trip_id", "trip-123");
   });
 

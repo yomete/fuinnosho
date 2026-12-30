@@ -12,7 +12,7 @@ Use the project owner's SQL Editor with `public` as the target schema. The SQL u
 
 ## Apply the migrations
 
-**Do not replay the files on an existing schema.** The initial migration adds a named constraint, triggers and policies without checking whether they exist. Both later migrations drop and recreate the availability view.
+**Do not replay the files on an existing schema.** Check which files the project already uses. Step 4 requires PostgreSQL 15 or later.
 
 In the development project's SQL Editor, review and run each complete file once, in order. Stop on the first error. Record the filename and error before consulting the project owner. Do not skip a failed statement or rerun the entire sequence.
 
@@ -20,9 +20,10 @@ In the development project's SQL Editor, review and run each complete file once,
 | --- | --- | --- |
 | 1 | [001_initial_schema.sql](../supabase/migrations/001_initial_schema.sql) | Creates seven tables, their policies and grants, the timestamp function and the first `films_with_availability` view. It adds the `film_usage.trip_id` foreign key after creating `trips`. |
 | 2 | [202604130001_fix_bulk_film_availability_view.sql](../supabase/migrations/202604130001_fix_bulk_film_availability_view.sql) | Reads `films`, `trip_films` and `trips` from step 1. Replaces the view to count ready bulk cassettes instead of raw stock. |
-| 3 | [202608290001_loaded_films.sql](../supabase/migrations/202608290001_loaded_films.sql) | Requires `films`, `gear`, `auth.users` and `update_updated_at_column()` for `loaded_films`. Rebuilds the view with both trip and camera holds. Keep this version last. |
+| 3 | [202608290001_loaded_films.sql](../supabase/migrations/202608290001_loaded_films.sql) | Requires `films`, `gear`, `auth.users` and `update_updated_at_column()` for `loaded_films`. Rebuilds the view with both trip and camera holds. |
+| 4 | [202612300001_inventory_transactions.sql](../supabase/migrations/202612300001_inventory_transactions.sql) | Adds `record_film_shot` and `finish_loaded_roll`. Checks holds, records outstanding rolls on trip completion and applies the caller's permissions to the view. |
 
-Step 3 includes the bulk calculation from step 2. Applying step 2 last removes the camera counts from the view, even if `loaded_films` exists. The migrations create no Auth accounts and insert no inventory.
+For an upgrade from step 3, pause inventory changes and apply only step 4. Set `MCP_USER_ID` on each MCP server. Update the web app, iOS app and MCP servers before resuming writes. Older clients still make separate stock and history updates. Step 4 does not change past usage or recalculate completed trips.
 
 ## Verify the schema
 
@@ -49,11 +50,7 @@ The SQL Editor uses elevated privileges. These checks do not prove that signed-i
 
 The migrations enable row level security (RLS) on every application table. Supabase uses `auth.uid()` to identify the signed-in user. Policies check ownership directly or through a related film or trip. The service role bypasses RLS. Keep its key off the browser and mobile app.
 
-**The view can bypass table policies.** The files grant `SELECT` on `films_with_availability` to `authenticated` without setting `security_invoker`. PostgreSQL normally uses the view owner's permissions on the underlying tables. If that owner bypasses RLS, callers can see other users' inventory. The `user_id` filter in the [app query](../src/lib/trips/repository.ts) does not protect direct API access.
-
-Before sharing the project, have the owner review grants to `anon` and `authenticated`. On PostgreSQL 15 or later, ask the owner to set `security_invoker = true` on the final view. Verify that two separate test users can each read only their own rows through the Data API, even without a client filter. Recheck after any view replacement.
-
-The files grant access explicitly to `authenticated`, not `service_role`. If the optional seed or demo reports a permission error, have the owner check the project's default grants. Bypassing RLS does not replace SQL privileges.
+Step 4 sets `security_invoker = true` on `films_with_availability`. Earlier versions can use the view owner's permissions and bypass row policies. Check the grants for `anon`, `authenticated` and `service_role` before sharing the project. Sign in separately with two test accounts. Verify that each account sees only its own inventory through the Data API without a client filter.
 
 ## Tables and relationships
 
@@ -79,9 +76,11 @@ The final `films_with_availability` view reports one row per film. Unlike the in
 | Column | Calculation |
 | --- | --- |
 | `total_count` | Use `spooled_cassettes` for bulk film and `count` otherwise. Treat null as zero. |
-| `trip_reserved_quantity` | Sum `trip_films.quantity` for trips whose stored status is not `completed`. A past date alone does not release a reservation. |
+| `trip_reserved_quantity` | For each incomplete trip, subtract its logged `shoot` quantity from its reservation for this film. Sum the positive balances. |
 | `loaded_quantity` | Count `loaded_films` rows with `unloaded_at IS NULL`. |
 | `reserved_quantity` | Add the trip and loaded quantities. |
 | `available_count` | Subtract `reserved_quantity` from `total_count`, with a minimum of zero. |
 
-Loading a roll reduces availability without consuming stock. The [loaded film service](../src/lib/loaded/service.ts) sets `unloaded_at` and `outcome` together. For `unused`, it releases the hold. For `shot`, it also calls the [film service](../src/lib/films/service.ts) to reduce stock and log usage. No database trigger consumes a roll when you update `outcome` directly.
+Loading a roll reduces availability without consuming stock. Use `finish_loaded_roll` to release the hold. For `shot`, the same transaction also deducts stock and logs usage. For `unused`, it only releases the hold. Use `record_film_shot` for shots outside a camera load. Both functions reject deductions that would use stock held elsewhere.
+
+Reduce reservations for unused rolls before marking a trip `completed`. The status change records the outstanding quantity for each film in one transaction. A failed deduction leaves the trip and all counts unchanged. Reopening a trip does not undo usage.

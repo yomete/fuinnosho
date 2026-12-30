@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 
 // Every PostgREST request aborts after this long, so no tool can wait on
 // Supabase forever. Override with MCP_QUERY_TIMEOUT_MS.
@@ -17,6 +18,11 @@ export function createMcpSupabaseClient(): {
   supabase: SupabaseClient;
   userId: string;
 } {
+  const userId = process.env.MCP_USER_ID?.trim();
+  if (!userId || !z.string().uuid().safeParse(userId).success) {
+    throw new Error("Set MCP_USER_ID to the Supabase user UUID for this inventory.");
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -39,8 +45,6 @@ export function createMcpSupabaseClient(): {
       global: { fetch: fetchWithTimeout },
     }
   );
-
-  const userId = process.env.MCP_USER_ID || "";
 
   return { supabase, userId };
 }

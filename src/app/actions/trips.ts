@@ -27,7 +27,6 @@ import {
   removeGearReservationForUser,
   reserveGearForTripForUser,
 } from "@/lib/gear/service";
-import { reduceFilmCount } from "./films";
 
 interface CreateTripResponse {
   success: boolean;
@@ -448,8 +447,7 @@ export async function updateTripStatus(
       supabase,
       userId,
       tripId,
-      status,
-      reduceFilmCount
+      status
     );
 
     revalidatePath("/trips");
@@ -478,11 +476,7 @@ export async function consumePastTripFilms(): Promise<{
     }
 
     const supabase = await getDataClient();
-    const result = await consumePastTripFilmsForUser(
-      supabase,
-      userId,
-      reduceFilmCount
-    );
+    const result = await consumePastTripFilmsForUser(supabase, userId);
 
     revalidatePath("/trips");
     revalidatePath("/films");

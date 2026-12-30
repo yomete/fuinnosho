@@ -59,10 +59,11 @@ export async function listTripsByUserWithFilmQuantities(
     .select(`
       *,
       trip_films (
-        quantity
+        quantity, films!inner(id)
       )
     `)
     .eq("user_id", userId)
+    .eq("trip_films.films.user_id", userId)
     .order("start_date", { ascending: true });
 }
 
@@ -82,15 +83,24 @@ export async function deleteTripById(
 
 export async function selectTripFilmReservation(
   supabase: SupabaseClient,
+  userId: string,
   tripId: string,
   filmId: string
 ) {
-  return supabase
+  const { data, error } = await supabase
     .from("trip_films")
-    .select("*")
+    .select("quantity, trips!inner(title), films!inner(name, brand)")
+    .eq("trips.user_id", userId)
+    .eq("films.user_id", userId)
     .eq("trip_id", tripId)
     .eq("film_id", filmId)
-    .single();
+    .maybeSingle<{
+      quantity: number;
+      trips: { title: string };
+      films: { name: string; brand: string };
+    }>();
+  if (error) throw new Error(error.message);
+  return data;
 }
 
 export async function insertTripFilmReservation(
@@ -129,13 +139,14 @@ export async function deleteTripFilmReservation(
 
 export async function selectTripWithFilms(
   supabase: SupabaseClient,
-  tripId: string
+  tripId: string,
+  userId: string
 ) {
   return supabase
     .from("trip_films")
     .select(`
       quantity,
-      films (
+      films!inner (
         id,
         name,
         brand,
@@ -144,6 +155,7 @@ export async function selectTripWithFilms(
         type
       )
     `)
+    .eq("films.user_id", userId)
     .eq("trip_id", tripId);
 }
 
@@ -169,20 +181,6 @@ export async function listPastTripsPendingCompletion(
     .eq("user_id", userId)
     .neq("status", "completed")
     .lt("end_date", beforeDate);
-}
-
-export async function listTripFilmsForConsumption(
-  supabase: SupabaseClient,
-  tripId: string
-) {
-  return supabase.from("trip_films").select("film_id, quantity").eq("trip_id", tripId);
-}
-
-export async function listFilmUsageForTrip(
-  supabase: SupabaseClient,
-  tripId: string
-) {
-  return supabase.from("film_usage").select("film_id").eq("trip_id", tripId);
 }
 
 export async function selectFilmAvailabilityById(

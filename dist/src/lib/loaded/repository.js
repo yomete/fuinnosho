@@ -12,18 +12,20 @@ export async function listActiveLoadedFilmsByUser(supabase, userId) {
         .from("loaded_films")
         .select(LOADED_SELECT)
         .eq("user_id", userId)
+        .eq("camera.user_id", userId)
+        .eq("film.user_id", userId)
         .is("unloaded_at", null)
         .order("loaded_at", { ascending: false });
 }
 export async function selectLoadedFilmById(supabase, loadedId, userId) {
-    let query = supabase
+    return supabase
         .from("loaded_films")
         .select(LOADED_SELECT)
-        .eq("id", loadedId);
-    if (userId) {
-        query = query.eq("user_id", userId);
-    }
-    return query.single();
+        .eq("id", loadedId)
+        .eq("user_id", userId)
+        .eq("camera.user_id", userId)
+        .eq("film.user_id", userId)
+        .single();
 }
 export async function selectActiveLoadForCamera(supabase, cameraId, userId) {
     return supabase
@@ -36,27 +38,6 @@ export async function selectActiveLoadForCamera(supabase, cameraId, userId) {
 }
 export async function insertLoadedFilm(supabase, data) {
     return supabase.from("loaded_films").insert(data).select(LOADED_SELECT).single();
-}
-export async function markLoadedFilmUnloaded(supabase, loadedId, userId, outcome) {
-    return supabase
-        .from("loaded_films")
-        .update({
-        unloaded_at: new Date().toISOString(),
-        outcome,
-    })
-        .eq("id", loadedId)
-        .eq("user_id", userId)
-        .is("unloaded_at", null)
-        .select("id")
-        .maybeSingle();
-}
-/** Undo an unload that could not be completed (stock update failed). */
-export async function revertLoadedFilmUnload(supabase, loadedId, userId) {
-    return supabase
-        .from("loaded_films")
-        .update({ unloaded_at: null, outcome: null })
-        .eq("id", loadedId)
-        .eq("user_id", userId);
 }
 export async function listCamerasByUser(supabase, userId) {
     return supabase

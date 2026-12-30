@@ -6,8 +6,6 @@ vi.mock("@/lib/loaded/repository", () => ({
   listActiveLoadedFilmsByUser: vi.fn(),
   listCamerasByUser: vi.fn(),
   listShotAtIsoHistoryByUser: vi.fn(),
-  markLoadedFilmUnloaded: vi.fn(),
-  revertLoadedFilmUnload: vi.fn(),
   selectActiveLoadForCamera: vi.fn(),
   selectCameraById: vi.fn(),
   selectLoadedFilmById: vi.fn(),
@@ -17,23 +15,16 @@ vi.mock("@/lib/trips/repository", () => ({
   listFilmsWithAvailabilityByUser: vi.fn(),
 }));
 
-vi.mock("@/lib/films/service", () => ({
-  reduceFilmCountForUser: vi.fn(),
-}));
-
 import {
   insertLoadedFilm,
   listActiveLoadedFilmsByUser,
   listCamerasByUser,
   listShotAtIsoHistoryByUser,
-  markLoadedFilmUnloaded,
-  revertLoadedFilmUnload,
   selectActiveLoadForCamera,
   selectCameraById,
   selectLoadedFilmById,
 } from "@/lib/loaded/repository";
 import { listFilmsWithAvailabilityByUser } from "@/lib/trips/repository";
-import { reduceFilmCountForUser } from "@/lib/films/service";
 import {
   getCameraLoadStatesForUser,
   getEiPrefillsForUser,
@@ -42,7 +33,8 @@ import {
   unloadFilmForUser,
 } from "@/lib/loaded/service";
 
-const supabase = {} as SupabaseClient;
+const rpc = vi.fn();
+const supabase = { rpc } as unknown as SupabaseClient;
 const USER_ID = "user-1";
 
 const portra = {
@@ -211,117 +203,37 @@ describe("loadFilmIntoCameraForUser", () => {
 });
 
 describe("unloadFilmForUser", () => {
+  const finishedAt = "2026-08-20T09:00:00.000Z";
+
   beforeEach(() => {
-    vi.mocked(selectLoadedFilmById).mockResolvedValue({
-      data: loadedEntry(),
-      error: null,
-    } as never);
-    vi.mocked(markLoadedFilmUnloaded).mockResolvedValue({
-      data: { id: "loaded-1" },
-      error: null,
-    } as never);
-    vi.mocked(reduceFilmCountForUser).mockResolvedValue({
-      success: true,
-      newCount: 2,
-    } as never);
+    vi.mocked(selectLoadedFilmById).mockResolvedValue({ data: loadedEntry(), error: null } as never);
+    rpc.mockResolvedValue({ data: finishedAt, error: null });
   });
 
-  it("consumes one roll and logs the camera and EI when the roll was shot", async () => {
-    await unloadFilmForUser(supabase, USER_ID, "loaded-1", { outcome: "shot" });
-
-    expect(reduceFilmCountForUser).toHaveBeenCalledWith(
-      supabase,
-      USER_ID,
-      portra.id,
-      1,
-      "Shot in Nikon F3 @ EI 800",
-      undefined
-    );
-  });
-
-  it("attributes the roll to a trip when one is given", async () => {
-    await unloadFilmForUser(supabase, USER_ID, "loaded-1", {
-      outcome: "shot",
-      trip_id: "trip-9",
+  it.each([undefined, "", "none", "trip-9"])("finishes a roll with trip selection %s", async (trip_id) => {
+    const roll = await unloadFilmForUser(supabase, USER_ID, "loaded-1", { outcome: "shot", trip_id });
+    expect(roll).toMatchObject({ outcome: "shot", unloaded_at: finishedAt });
+    expect(rpc).toHaveBeenCalledWith("finish_loaded_roll", {
+      p_user_id: USER_ID,
+      p_loaded_id: "loaded-1",
+      p_outcome: "shot",
+      p_note: "Shot in Nikon F3 @ EI 800",
+      p_trip_id: trip_id === "trip-9" ? "trip-9" : null,
     });
-
-    expect(reduceFilmCountForUser).toHaveBeenCalledWith(
-      supabase,
-      USER_ID,
-      portra.id,
-      1,
-      expect.any(String),
-      "trip-9"
-    );
   });
 
-  it("omits the EI from the note when the roll was shot at box speed", async () => {
+  it("omits box speed and keeps the camera note", async () => {
     vi.mocked(selectLoadedFilmById).mockResolvedValue({
-      data: loadedEntry({ shot_at_iso: 400, notes: "harbour walk" }),
-      error: null,
+      data: loadedEntry({ shot_at_iso: 400, notes: "harbour walk" }), error: null,
     } as never);
-
     await unloadFilmForUser(supabase, USER_ID, "loaded-1", { outcome: "shot" });
-
-    expect(reduceFilmCountForUser).toHaveBeenCalledWith(
-      supabase,
-      USER_ID,
-      portra.id,
-      1,
-      "Shot in Nikon F3 — harbour walk",
-      undefined
-    );
+    expect(rpc.mock.calls[0][1].p_note).toBe("Shot in Nikon F3 — harbour walk");
   });
 
-  it("leaves the count untouched when the roll comes out unused", async () => {
-    await unloadFilmForUser(supabase, USER_ID, "loaded-1", {
-      outcome: "unused",
-    });
-
-    expect(markLoadedFilmUnloaded).toHaveBeenCalled();
-    expect(reduceFilmCountForUser).not.toHaveBeenCalled();
-  });
-
-  it("puts the roll back in the camera if consuming the stock fails", async () => {
-    vi.mocked(reduceFilmCountForUser).mockResolvedValue({
-      error: "Film not found",
-    } as never);
-
-    await expect(
-      unloadFilmForUser(supabase, USER_ID, "loaded-1", { outcome: "shot" })
-    ).rejects.toThrow("Film not found");
-
-    expect(revertLoadedFilmUnload).toHaveBeenCalledWith(
-      supabase,
-      "loaded-1",
-      USER_ID
-    );
-  });
-
-  it("refuses to unload a roll twice", async () => {
-    vi.mocked(selectLoadedFilmById).mockResolvedValue({
-      data: loadedEntry({ unloaded_at: "2026-08-20T09:00:00.000Z", outcome: "shot" }),
-      error: null,
-    } as never);
-
-    await expect(
-      unloadFilmForUser(supabase, USER_ID, "loaded-1", { outcome: "shot" })
-    ).rejects.toThrow(/already been unloaded/);
-
-    expect(reduceFilmCountForUser).not.toHaveBeenCalled();
-  });
-
-  it("refuses when another writer unloaded the roll first", async () => {
-    vi.mocked(markLoadedFilmUnloaded).mockResolvedValue({
-      data: null,
-      error: null,
-    } as never);
-
-    await expect(
-      unloadFilmForUser(supabase, USER_ID, "loaded-1", { outcome: "shot" })
-    ).rejects.toThrow(/already been unloaded/);
-
-    expect(reduceFilmCountForUser).not.toHaveBeenCalled();
+  it("reports a conflicting unload instead of claiming success", async () => {
+    rpc.mockResolvedValueOnce({ error: { message: "Already unloaded" } });
+    await expect(unloadFilmForUser(supabase, USER_ID, "loaded-1", { outcome: "unused" }))
+      .rejects.toThrow("Already unloaded");
   });
 });
 

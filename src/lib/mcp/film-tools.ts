@@ -35,12 +35,10 @@ export function createFilmToolHandlers(
       ? "films_with_availability"
       : "films";
 
-    let filmsQuery = supabase.from(tableName).select("*");
-    if (userId) {
-      filmsQuery = filmsQuery.eq("user_id", userId);
-    }
-
-    const { data: films, error } = await filmsQuery
+    const { data: films, error } = await supabase
+      .from(tableName)
+      .select("*")
+      .eq("user_id", userId)
       .order("brand", { ascending: true })
       .order("name", { ascending: true });
 
@@ -79,7 +77,11 @@ export function createFilmToolHandlers(
       in_stock_only = false,
     } = args;
 
-    let query = supabase.from("films").select("*").is("deleted_at", null);
+    let query = supabase
+      .from("films")
+      .select("*")
+      .eq("user_id", userId)
+      .is("deleted_at", null);
     if (type) query = query.eq("type", type);
     if (iso_min !== undefined) query = query.gte("iso", iso_min);
     if (iso_max !== undefined) query = query.lte("iso", iso_max);
@@ -120,9 +122,10 @@ export function createFilmToolHandlers(
     usage_note: string
   ) {
     const since = new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("film_usage")
-      .select("id")
+      .select("id, films!inner()")
+      .eq("films.user_id", userId)
       .eq("film_id", film_id)
       .eq("quantity", quantity)
       .eq("usage_type", usage_type)
@@ -130,6 +133,9 @@ export function createFilmToolHandlers(
       .gte("created_at", since)
       .limit(1);
 
+    if (error) {
+      throw new Error(`Failed to check for duplicate usage: ${error.message}`);
+    }
     if (data && data.length > 0) {
       throw new Error(
         "Duplicate call: an identical usage record was written in the last " +
@@ -154,6 +160,7 @@ export function createFilmToolHandlers(
       .from("films")
       .select("count, name, brand")
       .eq("id", film_id)
+      .eq("user_id", userId)
       .single();
 
     if (filmError || !film) {
@@ -164,7 +171,7 @@ export function createFilmToolHandlers(
 
     const result = await reduceFilmCountForUser(
       supabase,
-      userId || undefined,
+      userId,
       film_id,
       quantity,
       usage_note
@@ -206,6 +213,7 @@ export function createFilmToolHandlers(
         "bulk_remaining_exposures, spooled_cassettes, is_bulk_film, name, brand, format"
       )
       .eq("id", film_id)
+      .eq("user_id", userId)
       .single();
 
     if (filmError || !film) {
@@ -219,7 +227,7 @@ export function createFilmToolHandlers(
 
     const result = await spoolBulkFilmForUser(
       supabase,
-      userId || undefined,
+      userId,
       film_id,
       exposures_to_spool,
       cassettes_created,
@@ -259,6 +267,7 @@ export function createFilmToolHandlers(
     let query = supabase
       .from("films")
       .select("*")
+      .eq("user_id", userId)
       .is("deleted_at", null)
       .lte("count", threshold);
 
@@ -301,11 +310,7 @@ export function createFilmToolHandlers(
       throw new Error("film_id is required");
     }
 
-    const result = await getFilmUsageHistoryForUser(
-      supabase,
-      userId || undefined,
-      film_id
-    );
+    const result = await getFilmUsageHistoryForUser(supabase, userId, film_id);
 
     if (result.error) {
       throw new Error(result.error);
@@ -331,6 +336,7 @@ export function createFilmToolHandlers(
     const { data: films, error } = await supabase
       .from("films")
       .select("*")
+      .eq("user_id", userId)
       .is("deleted_at", null);
 
     if (error) {
@@ -392,7 +398,7 @@ export function createFilmToolHandlers(
       );
     }
 
-    const film = await createFilmForUser(supabase, userId || undefined, {
+    const film = await createFilmForUser(supabase, userId, {
       name,
       brand,
       iso,
@@ -448,6 +454,7 @@ export function createFilmToolHandlers(
       .from("films")
       .select("*")
       .eq("id", film_id)
+      .eq("user_id", userId)
       .single();
 
     if (existingFilmError || !existingFilm) {
@@ -465,7 +472,7 @@ export function createFilmToolHandlers(
           | undefined)
       : undefined;
 
-    const film = await updateFilmForUser(supabase, userId || undefined, film_id, {
+    const film = await updateFilmForUser(supabase, userId, film_id, {
       name: (cleanedData.name as string | undefined) ?? existingFilm.name,
       brand: (cleanedData.brand as string | undefined) ?? existingFilm.brand,
       iso: Number((cleanedData.iso as number | undefined) ?? existingFilm.iso),
@@ -540,6 +547,7 @@ export function createFilmToolHandlers(
       .from("films")
       .select("name, brand")
       .eq("id", film_id)
+      .eq("user_id", userId)
       .is("deleted_at", null)
       .single();
 
@@ -547,7 +555,7 @@ export function createFilmToolHandlers(
       throw new Error("Film not found");
     }
 
-    await softDeleteFilmForUser(supabase, userId || undefined, film_id);
+    await softDeleteFilmForUser(supabase, userId, film_id);
 
     return jsonResult({
       success: true,
