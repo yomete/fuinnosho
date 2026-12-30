@@ -63,7 +63,7 @@ export async function listDeletedFilmsByUser(
     .from("films")
     .select("*")
     .eq("user_id", userId)
-    .is("deleted_at", "not.null")
+    .not("deleted_at", "is", null)
     .order("deleted_at", { ascending: false });
 }
 

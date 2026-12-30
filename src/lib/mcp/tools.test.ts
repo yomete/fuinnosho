@@ -102,6 +102,7 @@ describe("MCP account isolation", () => {
       const result = await runTool(createToolHandlers(client, USER), name, {});
       expect(result.isError).toBeFalsy();
       expect(calls).toContainEqual({ table: "films", method: "eq", args: ["user_id", USER] });
+      expect(calls).toContainEqual({ table: "films", method: "is", args: ["deleted_at", null] });
     }
   );
 

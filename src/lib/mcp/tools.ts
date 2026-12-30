@@ -124,7 +124,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
   {
     name: "get_film_inventory",
-    description: "Get complete film inventory with current stock levels",
+    description: "Get active film inventory and stock levels, excluding deleted films",
     inputSchema: {
       type: "object",
       properties: {
@@ -494,7 +494,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
   {
     name: "get_films_with_availability",
-    description: "Get films with availability data for trip planning",
+    description: "Get active films with availability data for trip planning",
     inputSchema: {
       type: "object",
       properties: {

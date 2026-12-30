@@ -1,4 +1,5 @@
 import { vi, describe, it, expect, beforeEach } from "vitest";
+import { createClient } from "@supabase/supabase-js";
 
 // Mock next/cache
 vi.mock("next/cache", () => ({
@@ -11,7 +12,7 @@ vi.mock("uuid", () => ({
 }));
 
 // Create chainable mock that returns itself for all methods
-const chainMethods = ['from', 'select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'isNull', 'order'] as const;
+const chainMethods = ['from', 'select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'not', 'isNull', 'order'] as const;
 type ChainMethod = (typeof chainMethods)[number];
 type MockFn = ReturnType<typeof vi.fn>;
 type MockSupabase = {
@@ -642,20 +643,27 @@ describe("restoreFilm", () => {
 describe("getDeletedFilms", () => {
   beforeEach(() => {
     resetMocks();
+    mockSupabase.auth.getUser.mockResolvedValue({ data: { user: mockUser }, error: null });
   });
 
-  it("returns deleted films ordered by deleted_at", async () => {
+  it("requests only the signed-in user's deleted films, newest first", async () => {
     const deletedFilms = [
       { ...mockFilm, deleted_at: "2024-01-15T00:00:00.000Z" },
     ];
-    mockSupabase.order.mockImplementation(() => Promise.resolve({ data: deletedFilms, error: null }));
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json(deletedFilms));
+    const client = createClient("https://example.invalid", "test-key", {
+      global: { fetch },
+    });
+    mockSupabase.from.mockImplementationOnce((table: string) => client.from(table));
 
     const result = await getDeletedFilms();
 
-    expect(result.data).toHaveLength(1);
+    expect(result.data).toEqual(deletedFilms);
     expect(result.error).toBeNull();
-    expect(mockSupabase.is).toHaveBeenCalledWith("deleted_at", "not.null");
-    expect(mockSupabase.order).toHaveBeenCalledWith("deleted_at", { ascending: false });
+    const query = new URL(String(fetch.mock.calls[0][0])).searchParams;
+    expect(query.get("user_id")).toBe(`eq.${mockUser.id}`);
+    expect(query.get("deleted_at")).toBe("not.is.null");
+    expect(query.get("order")).toBe("deleted_at.desc");
   });
 
   it("returns error when query fails", async () => {

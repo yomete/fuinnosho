@@ -66,7 +66,7 @@ To revoke direct bearer access, rotate `MCP_API_TOKEN` and redeploy. By default,
 
 Ask the client to call `ping` with `{}`. It returns `ok` and `server_version` without querying Supabase. Remote requests still require authentication.
 
-Next, ask for `get_film_inventory` with `{"include_availability": true}`. Check that you recognize the inventory before approving any changes. If the result is empty or unexpected, check the project, owner ID and database permissions. If a write times out, check the records before retrying. The database may already have applied the change.
+Next, ask for `get_film_inventory` with `{"include_availability": true}`. Inventory and availability totals exclude films in Deleted Films. Check that you recognize the inventory before approving any changes. If the result is empty or unexpected, check the project, owner ID and database permissions. If a write times out, check the records before retrying. The database may already have applied the change.
 
 ## Tool reference
 

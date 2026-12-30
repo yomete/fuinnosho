@@ -31,7 +31,7 @@ export async function listDeletedFilmsByUser(supabase, userId) {
         .from("films")
         .select("*")
         .eq("user_id", userId)
-        .is("deleted_at", "not.null")
+        .not("deleted_at", "is", null)
         .order("deleted_at", { ascending: false });
 }
 export async function softDeleteFilmById(supabase, filmId, userId) {

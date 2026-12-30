@@ -24,19 +24,17 @@ import { RotateCcw, Trash2 } from "lucide-react";
 
 interface DeletedFilmsTableProps {
   films: Film[];
-  onUpdate: () => void;
+  onPermanentDelete: () => void;
 }
 
-export function DeletedFilmsTable({ films, onUpdate }: DeletedFilmsTableProps) {
+export function DeletedFilmsTable({ films, onPermanentDelete }: DeletedFilmsTableProps) {
   const [isPending, startTransition] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState<Film | null>(null);
 
   const handleRestore = (film: Film) => {
     startTransition(async () => {
-      const result = await restoreFilm(film.id);
-      if (result.success) {
-        onUpdate();
-      }
+      // Restoring revalidates /films, so the active film count triggers the refresh.
+      await restoreFilm(film.id);
     });
   };
 
@@ -46,7 +44,7 @@ export function DeletedFilmsTable({ films, onUpdate }: DeletedFilmsTableProps) {
       const result = await permanentlyDeleteFilm(confirmDelete.id);
       if (result.success) {
         setConfirmDelete(null);
-        onUpdate();
+        onPermanentDelete();
       }
     });
   };

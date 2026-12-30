@@ -810,6 +810,7 @@ describe('Trip Actions', () => {
       expect(result.data).toEqual(mockFilms)
       expect(result.error).toBeNull()
       expect(mockSupabase.from).toHaveBeenCalledWith('films_with_availability')
+      expect(mockSupabase.is).toHaveBeenCalledWith('deleted_at', null)
     })
 
     it('should handle errors', async () => {
