@@ -5,7 +5,7 @@
 
 Fuinnosho helps film photographers keep track of what’s in the fridge, what’s in each camera and what’s packed for the next trip.
 
-**[Try the demo](https://fuinnosho.vercel.app/demo/films)** · [Setup](docs/SETUP.md) · [iOS](ios/README.md) · [MCP](README-MCP.md)
+**[Try the demo](https://fuinnosho.com/demo/films)** · [Setup](docs/SETUP.md) · [iOS](ios/README.md) · [MCP](README-MCP.md)
 
 [![Film inventory in grid view with eight film stocks and counts for available and expiring rolls](docs/screenshots/films-inventory.webp)](docs/screenshots/films-inventory.webp)
 
